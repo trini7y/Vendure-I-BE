@@ -1,0 +1,127 @@
+import { z } from 'zod';
+
+const booleanish = (fallback: boolean) =>
+  z
+    .enum(['true', 'false', '1', '0'])
+    .optional()
+    .transform((value) => (value === undefined ? fallback : value === 'true' || value === '1'));
+
+const trustProxy = z
+  .string()
+  .optional()
+  .transform((value): boolean | number | string => {
+    const trimmed = value?.trim();
+    if (!trimmed || trimmed === 'false' || trimmed === '0') return false;
+    if (trimmed === 'true') return true;
+    if (/^\d+$/.test(trimmed)) return Number(trimmed);
+    return trimmed;
+  });
+
+export const envSchema = z.object({
+  NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+  API_PORT: z.coerce.number().int().positive().default(3000),
+  API_GLOBAL_PREFIX: z.string().default('api'),
+
+  DATABASE_URL: z.string().url(),
+  DIRECT_DATABASE_URL: z.string().url(),
+
+  REDIS_URL: z.string().url(),
+
+  S3_ENDPOINT: z.string().url(),
+  S3_REGION: z.string().default('us-east-1'),
+  S3_ACCESS_KEY_ID: z.string().min(1),
+  S3_SECRET_ACCESS_KEY: z.string().min(1),
+  S3_BUCKET: z.string().min(1),
+  S3_FORCE_PATH_STYLE: booleanish(true),
+  S3_PUBLIC_URL: z.string().url(),
+
+  JWT_ACCESS_SECRET: z.string().min(16),
+  JWT_REFRESH_SECRET: z.string().min(16),
+  JWT_ACCESS_TTL: z.string().default('15m'),
+  JWT_REFRESH_TTL: z.string().default('7d'),
+  COOKIE_SECURE: booleanish(false),
+  COOKIE_SAMESITE: z.enum(['lax', 'strict', 'none']).default('lax'),
+  COOKIE_DOMAIN: z.string().optional(),
+  CORS_ORIGINS: z
+    .string()
+    .default('http://localhost:4200')
+    .transform((value) =>
+      value
+        .split(',')
+        .map((origin) => origin.trim())
+        .filter(Boolean),
+    ),
+
+  PAYMENT_PROVIDER: z.string().default('mock'),
+  PAYMENT_WEBHOOK_SECRET: z.string().min(8),
+
+  MAILER_DRIVER: z.string().default('console'),
+  SMS_DRIVER: z.string().default('console'),
+  MAIL_FROM: z.string().default('VPI <no-reply@vpi.local>'),
+
+  TRUST_PROXY: trustProxy,
+  ENABLE_DEV_PAYMENT_SIMULATOR: booleanish(false),
+});
+
+export type Env = z.infer<typeof envSchema>;
+
+const PLACEHOLDER_SECRET = /change_me|changeme|^dev_|local/i;
+
+const productionSafeSchema = envSchema.superRefine((env, ctx) => {
+  if (env.NODE_ENV !== 'production') return;
+
+  for (const key of ['JWT_ACCESS_SECRET', 'JWT_REFRESH_SECRET', 'PAYMENT_WEBHOOK_SECRET'] as const) {
+    if (env[key].length < 32 || PLACEHOLDER_SECRET.test(env[key])) {
+      ctx.addIssue({
+        code: 'custom',
+        path: [key],
+        message: 'must be a strong, non-placeholder secret of at least 32 characters in production',
+      });
+    }
+  }
+
+  if (env.JWT_ACCESS_SECRET === env.JWT_REFRESH_SECRET) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['JWT_REFRESH_SECRET'],
+      message: 'must differ from JWT_ACCESS_SECRET',
+    });
+  }
+
+  if (env.ENABLE_DEV_PAYMENT_SIMULATOR) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['ENABLE_DEV_PAYMENT_SIMULATOR'],
+      message: 'must not be enabled in production',
+    });
+  }
+
+  if (env.TRUST_PROXY === true) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['TRUST_PROXY'],
+      message: 'use a hop count or proxy addresses, not "true", so clients cannot spoof their IP',
+    });
+  }
+
+  if (!env.COOKIE_SECURE) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['COOKIE_SECURE'],
+      message: 'must be true in production',
+    });
+  }
+});
+
+export function validateEnv(raw: Record<string, unknown>): Env {
+  const parsed = productionSafeSchema.safeParse(raw);
+
+  if (!parsed.success) {
+    const issues = parsed.error.issues
+      .map((issue) => `  - ${issue.path.join('.')}: ${issue.message}`)
+      .join('\n');
+    throw new Error(`Invalid environment configuration:\n${issues}`);
+  }
+
+  return parsed.data;
+}

@@ -1,0 +1,31 @@
+{
+  "name": "vpi",
+  "version": "0.1.0",
+  "private": true,
+  "description": "VPI (Verdure Partnering Insurtech) platform — admin dashboard and backend API",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "infra:up": "PATH=\"/Applications/Docker.app/Contents/Resources/bin:$PATH\" docker compose up -d",
+    "infra:down": "PATH=\"/Applications/Docker.app/Contents/Resources/bin:$PATH\" docker compose down",
+    "infra:reset": "PATH=\"/Applications/Docker.app/Contents/Resources/bin:$PATH\" docker compose down -v",
+    "infra:logs": "PATH=\"/Applications/Docker.app/Contents/Resources/bin:$PATH\" docker compose logs -f",
+    "api:dev": "npm run build -w @vpi/shared && npm run dev -w @vpi/api",
+    "db:generate": "npm run db:generate -w @vpi/api",
+    "db:migrate": "npm run db:migrate -w @vpi/api",
+    "build": "npm run build -w @vpi/shared && npm run build -w @vpi/api",
+    "db:seed:admin": "npm run db:seed:admin -w @vpi/api --",
+    "db:seed:demo": "npm run db:seed:demo -w @vpi/api",
+    "test": "npm run test -w @vpi/api",
+    "test:e2e": "npm run test:e2e -w @vpi/api",
+    "test:all": "npm run test:all -w @vpi/api"
+  },
+  "overrides": {
+    "glob@>=9.0.0 <15.0.0": "^15.0.2"
+  }
+}

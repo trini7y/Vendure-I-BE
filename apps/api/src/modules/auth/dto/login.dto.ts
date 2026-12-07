@@ -1,0 +1,12 @@
+import { IsEmail, IsString, MinLength } from 'class-validator';
+import { Transform } from 'class-transformer';
+
+export class LoginDto {
+  @IsEmail({}, { message: 'A valid email address is required' })
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim().toLowerCase() : value))
+  email!: string;
+
+  @IsString()
+  @MinLength(1, { message: 'Password is required' })
+  password!: string;
+}
