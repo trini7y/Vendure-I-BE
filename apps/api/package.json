@@ -4,6 +4,7 @@
   "private": true,
   "description": "VPI backend API",
   "scripts": {
+    "prebuild": "npm --prefix ../../packages/shared run build",
     "build": "nest build",
     "dev": "nest start --watch",
     "start": "node dist/main.js",
