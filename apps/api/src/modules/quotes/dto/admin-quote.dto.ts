@@ -6,7 +6,6 @@ export const QUOTE_QUEUE_STATES = ['awaiting_price', 'priced', 'all'] as const;
 export type QuoteQueueState = (typeof QUOTE_QUEUE_STATES)[number];
 
 export class QueryQuotesDto extends PaginationDto {
-  /** awaiting_price: quotes an insurer is reviewing and has not priced yet. priced: ones staff priced. */
   @IsOptional()
   @IsIn(QUOTE_QUEUE_STATES)
   state: QuoteQueueState = 'awaiting_price';

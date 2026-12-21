@@ -9,10 +9,6 @@ import type { AuthenticatedAdmin } from '../auth/auth.types';
 import { BillingService } from './billing.service';
 import { receiptHtml, receiptPdf, receiptText } from './receipt-render';
 
-/**
- * The payment confirmation: the receipt in the email, attached as a PDF, and a link to it in the dashboard.
- * Each order's receipt is emailed once by itself; staff can send it again.
- */
 @Injectable()
 export class ReceiptEmailService {
   private readonly logger = new Logger(ReceiptEmailService.name);

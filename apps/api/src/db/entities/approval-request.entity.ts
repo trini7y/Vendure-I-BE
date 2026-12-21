@@ -51,7 +51,6 @@ export class ApprovalRequest {
   @Column({ name: 'entity_id', type: 'uuid' })
   entityId!: string;
 
-  /** What staff call the thing being changed: an order reference, a product name. */
   @Column({ name: 'object_label', type: 'text' })
   objectLabel!: string;
 

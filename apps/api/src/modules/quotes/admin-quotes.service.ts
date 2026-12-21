@@ -15,7 +15,6 @@ export interface AdminQuoteView {
   reference: string;
   status: Quote['status'];
   result: Quote['result'];
-  /** awaiting_price: the insurer is reviewing it. priced: staff recorded its price. */
   stage: 'awaiting_price' | 'priced' | 'online' | 'declined';
   product: { slug: string; title: string };
   insurer: { id: string; name: string } | null;
@@ -35,7 +34,6 @@ export interface AdminQuoteView {
 }
 
 export interface AdminQuoteDetail extends AdminQuoteView {
-  /** Every question and answer, as the insurer reads the proposal. */
   proposal: { label: string; value: string }[];
   schedule: { label: string; value: string }[];
   events: { at: Date; actor: string; action: string; summary: string | null }[];

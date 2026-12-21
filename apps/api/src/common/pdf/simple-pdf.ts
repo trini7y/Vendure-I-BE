@@ -13,7 +13,6 @@ export interface PdfRun {
   size?: number;
   font?: PdfFont;
   align?: 'left' | 'right';
-  /** 0 to 1: 0 is black. */
   grey?: number;
 }
 
@@ -40,7 +39,6 @@ const WIN_ANSI_EXTRAS: Record<string, string> = {
   ' ': ' ',
 };
 
-/** The text as WinAnsi bytes may carry it: known punctuation mapped, anything else outside Latin-1 replaced. */
 export function toWinAnsi(text: string): string {
   return [...text]
     .map((ch) => WIN_ANSI_EXTRAS[ch] ?? ((ch.codePointAt(0) ?? 0) <= 0xff && ch >= ' ' ? ch : '?'))
@@ -55,7 +53,6 @@ export function textWidth(text: string, size: number, font: PdfFont = 'regular')
   return (t.length - wide) * size * AVERAGE_WIDTH[font] + wide * size * (font === 'bold' ? 0.72 : 0.66);
 }
 
-/** Splits text into lines that fit `width` points, breaking at spaces where it can. */
 export function wrap(text: string, width: number, size: number, font: PdfFont = 'regular'): string[] {
   const max = Math.max(1, Math.floor(width / (size * AVERAGE_WIDTH[font])));
   const lines: string[] = [];

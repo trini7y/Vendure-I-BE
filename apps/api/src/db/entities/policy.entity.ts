@@ -105,7 +105,6 @@ export class PolicyDocument {
   @Column({ type: 'text' })
   kind!: PolicyDocumentKind;
 
-  /** What the holder sees, such as "Policy schedule". */
   @Column({ type: 'text' })
   name!: string;
 

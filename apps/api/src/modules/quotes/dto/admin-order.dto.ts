@@ -15,7 +15,6 @@ export class QueryOrdersDto extends PaginationDto {
   @IsIn(ORDER_STATUSES)
   status?: OrderStatus;
 
-  /** Orders with at least one line in this state, such as awaiting_insurer for the follow-up queue. */
   @IsOptional()
   @IsIn(ORDER_LINE_STATUSES)
   lineStatus?: OrderLineStatus;

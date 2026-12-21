@@ -59,7 +59,6 @@ export interface OrderView {
   receiptNumber: string | null;
   paidAt: Date | null;
   createdAt: Date;
-  /** The latest payment taken for the order, as the payment partner reported it. */
   payment: {
     reference: string;
     status: Transaction['paymentStatus'];

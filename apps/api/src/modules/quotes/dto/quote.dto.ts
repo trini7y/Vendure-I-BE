@@ -35,7 +35,6 @@ export class CreateQuoteDto {
   @MaxLength(200)
   contactName?: string;
 
-  /** Who to tell when an insurer prices a quote it is reviewing. */
   @IsOptional()
   @IsEmail()
   @MaxLength(254)

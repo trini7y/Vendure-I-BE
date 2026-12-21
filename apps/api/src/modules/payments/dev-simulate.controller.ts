@@ -46,7 +46,6 @@ export class DevSimulateController {
       throw new NotFoundException();
     }
 
-    // An order reference stands for the order's latest payment.
     const transaction =
       (await this.transactions.findOne({ where: { reference: dto.reference } })) ??
       (await this.transactions.findOne({

@@ -209,7 +209,6 @@ export class PaymentsProcessor extends WorkerHost {
     const failures: string[] = [];
 
     for (const line of order.lines) {
-      // Only lines that are paid and not yet handed on, or whose hand-off failed, are worked on.
       if (line.status !== 'paid' && line.status !== 'fulfilment_failed') continue;
 
       try {

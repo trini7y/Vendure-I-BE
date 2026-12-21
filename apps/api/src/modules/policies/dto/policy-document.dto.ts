@@ -6,7 +6,6 @@ export class UploadPolicyDocumentDto {
   @IsIn(POLICY_DOCUMENT_KINDS)
   kind!: PolicyDocumentKind;
 
-  /** What the holder sees. Defaults to the kind's own name, such as "Policy schedule". */
   @IsOptional()
   @Transform(({ value }) => (typeof value === 'string' ? value.trim().replace(/\s+/g, ' ') : value))
   @IsString()

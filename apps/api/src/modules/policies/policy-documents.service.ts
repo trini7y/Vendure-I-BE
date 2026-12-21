@@ -53,7 +53,6 @@ export class PolicyDocumentsService {
     return docs.map(documentView);
   }
 
-  /** Documents for several policies at once, keyed by policy. */
   async forPolicies(policyIds: string[]): Promise<Map<string, PolicyDocumentView[]>> {
     const byPolicy = new Map<string, PolicyDocumentView[]>();
     if (!policyIds.length) return byPolicy;

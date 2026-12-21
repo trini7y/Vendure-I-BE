@@ -1,10 +1,3 @@
-/**
- * P4 eligibility questions and P5 application fields, per product (Figma 03 · Steps 5 and 6).
- * Client-safe: the forms render from these. Answers are checked again on the server.
- * Only motor is designed in Figma. Other products get questions only once their P4 and P5 are designed.
- * Motor follows the individual motor questionnaire in "KYC, proposal information and indicative premium
- * requirements" (Nov 2026): vehicle particulars, ownership, previous insurance and the cover chosen.
- */
 
 /**
  * Published motor rates (Leadway and Rex, requirements document 3.1 D). Third-party is fixed per vehicle type, with
@@ -56,7 +49,6 @@ export type Field = When &
     | { id: string; kind: "file"; label: string; hint?: string; accept: string; maxMb: number; error: string; template?: { href: string; label: string } }
   );
 
-/** Whether a field is asked, given the answers so far. */
 /** Whether a field is asked, given the answers so far (P4 answers included: business premises, say). */
 export function fieldShown(f: Field, answers: Record<string, string | undefined>) {
   if (!f.when) return true;
@@ -72,9 +64,7 @@ export const companyCover = (productId: string, eligibility: Record<string, stri
 export type Section = { title: string; fields: Field[] };
 
 export type QuestionSet = {
-  // P4 heading and intro ("A few questions about your car").
   eligibility: { title: string; intro: string; why: string[]; questions: EligibilityQuestion[] };
-  // P5 heading ("Your car and driver").
   application: { title: string; intro: string; why: string[]; sections: Section[] };
 };
 
@@ -833,5 +823,4 @@ export function questionsFor(productId: string): QuestionSet | null {
   return questionSets[productId] ?? null;
 }
 
-/** Replaces {insurer} in a "Why we ask" line. */
 export const withInsurer = (s: string, insurer: string) => s.replaceAll("{insurer}", insurer);

@@ -36,7 +36,6 @@ function lineDetail(l: BillingDocument['lines'][number]) {
     .join(' · ');
 }
 
-/** Two columns of lines side by side, as rows. */
 function pair(left: { text: string; bold?: boolean }[], right: { text: string }[]): PdfRow[] {
   return Array.from({ length: Math.max(left.length, right.length) }, (_, i) => ({
     runs: [
@@ -47,7 +46,6 @@ function pair(left: { text: string; bold?: boolean }[], right: { text: string }[
   }));
 }
 
-/** The receipt as an A4 PDF, laid out like the one on the website. */
 export function receiptPdf(doc: BillingDocument, brand: string): Buffer {
   const right = A4.width - MARGIN;
   const itemWidth = 300;
@@ -142,7 +140,6 @@ export function receiptPdf(doc: BillingDocument, brand: string): Buffer {
   return renderPdf(rows, { title: `Receipt ${doc.number}` });
 }
 
-/** The receipt in the email itself, for mail clients that do not open attachments. */
 export function receiptText(doc: BillingDocument): string {
   return [
     `Receipt ${doc.number}`,

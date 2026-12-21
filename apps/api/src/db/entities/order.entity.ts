@@ -103,11 +103,9 @@ export class Quote {
   @Column({ type: 'text', default: 'open' })
   status!: QuoteStatus;
 
-  /** Who to tell when the insurer prices a quote it reviewed. */
   @Column({ name: 'contact_email', type: 'text', nullable: true })
   contactEmail!: string | null;
 
-  /** Set when staff record the price an insurer sent back for a quote it reviewed. */
   @Column({ name: 'insurer_reference', type: 'text', nullable: true })
   insurerReference!: string | null;
 
@@ -175,7 +173,6 @@ export class Order {
   @Column({ name: 'invoice_number', type: 'text', insert: false, update: false, default: () => INVOICE_NUMBER_SQL })
   invoiceNumber!: string;
 
-  /** Numbered once, when the payment is confirmed: RCT-2026-000123. */
   @Column({ name: 'receipt_number', type: 'text', nullable: true })
   receiptNumber!: string | null;
 

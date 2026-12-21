@@ -47,7 +47,6 @@ export interface ApprovalView {
 /** Who may decide a request: never the person who asked, whatever their role. */
 const DECIDERS = new Set(['super_admin', 'approver']);
 
-/** What a request is about, worked out when it is made and shown to the approver. */
 interface Draft {
   entityType: ApprovalRequest['entityType'];
   objectLabel: string;
@@ -202,7 +201,6 @@ export class ApprovalsService {
     return this.findById(id);
   }
 
-  /** The person who asked can withdraw a request that has not been decided. */
   async cancel(id: string, admin: AuthenticatedAdmin): Promise<ApprovalView> {
     const request = await this.load(id);
     if (request.requestedById !== admin.id) {
@@ -358,7 +356,6 @@ export class ApprovalsService {
     };
   }
 
-  /** Only the fields that actually change; a request that changes nothing is refused. */
   private productChanges(product: ProductView, changes: UpdateProductDto | undefined) {
     const out: Record<string, unknown> = {};
     for (const [key, value] of Object.entries(changes ?? {})) {

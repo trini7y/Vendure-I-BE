@@ -2,7 +2,6 @@ import { renderPdf, toWinAnsi, wrap } from './simple-pdf';
 import { receiptHtml, receiptPdf } from '../../modules/quotes/receipt-render';
 import type { BillingDocument } from '../../modules/quotes/billing.service';
 
-/** Checks the cross-reference table points at each object, as a PDF reader would. */
 function assertValidPdf(pdf: Buffer) {
   const text = pdf.toString('latin1');
   expect(text.startsWith('%PDF-1.4')).toBe(true);

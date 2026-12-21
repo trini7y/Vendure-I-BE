@@ -52,7 +52,6 @@ export interface AdminOrderLineView {
   fulfilmentError: string | null;
   chasedAt: Date | null;
   decidedAt: Date | null;
-  /** The latest refund or replacement asked for on a declined line, and where it stands. */
   resolution: {
     id: string;
     reference: string;
@@ -217,10 +216,6 @@ export class AdminOrdersService {
     };
   }
 
-  /**
-   * Records the insurer's answer on one line: the policy number and start date it issued, or that it declined.
-   * Only this line changes; the rest of the order stays as it is.
-   */
   async recordInsurerAnswer(
     reference: string,
     lineId: string,
@@ -330,7 +325,6 @@ export class AdminOrdersService {
     return this.findByReference(reference);
   }
 
-  /** Sends a line whose hand-off failed through fulfilment again. Lines already handed on are left alone. */
   async retry(reference: string, lineId: string, admin: AuthenticatedAdmin): Promise<AdminOrderDetail> {
     const { order, line } = await this.line(reference, lineId);
 

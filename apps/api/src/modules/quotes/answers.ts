@@ -16,7 +16,6 @@ export function addDays(day: string, n: number): string {
 
 const digits = (v: string) => v.replace(/[^\d]/g, '');
 
-/** One answer against its field, as the web checks it: the value to keep, or an error. */
 export function checkField(f: Field, raw: string, today: string): { value: string; error?: string } {
   const v = raw.trim();
   if (!v) return 'optional' in f && f.optional ? { value: '' } : { value: '', error: f.error };

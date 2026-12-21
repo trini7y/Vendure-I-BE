@@ -44,7 +44,6 @@ export const envSchema = z.object({
   COOKIE_SAMESITE: z.enum(['lax', 'strict', 'none']).default('lax'),
   COOKIE_DOMAIN: z.string().optional(),
   ADMIN_CONSOLE_URL: z.string().url().optional(),
-  /** Where customers sign in, for links in their emails. Defaults to the first CORS origin. */
   CUSTOMER_SITE_URL: z.string().url().optional(),
   CORS_ORIGINS: z
     .string()
@@ -62,7 +61,6 @@ export const envSchema = z.object({
   MAILER_DRIVER: z.string().default('console'),
   SMS_DRIVER: z.string().default('console'),
   MAIL_FROM: z.string().default('VPI <no-reply@vpi.local>'),
-  /** The business name on receipts, invoices and customer emails. Match the website's. */
   BRAND_NAME: z.string().trim().min(2).max(80).default('Verdure Partnering Insurtech'),
 
   TRUST_PROXY: trustProxy,

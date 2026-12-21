@@ -23,7 +23,6 @@ export interface BillingDocument {
     instalmentCount: number;
     instalmentMinor: number;
     premiumMinor: number;
-    /** What this line adds to the amount paid at checkout. */
     amountMinor: number;
     status: OrderLine['status'];
     policyNumber: string | null;
@@ -32,7 +31,6 @@ export interface BillingDocument {
   paidMinor: number;
   /** What is still owed on an invoice: nothing once the order is paid, or once it was cancelled. */
   dueMinor: number;
-  /** Lines refunded after an insurer declined them. */
   refunds: { productTitle: string; amountMinor: number }[];
 }
 
@@ -48,7 +46,6 @@ export class BillingService {
     @InjectRepository(Transaction) private readonly transactions: Repository<Transaction>,
   ) {}
 
-  /** For the customer who placed the order: anyone else's order reads as not found. */
   forCustomer(reference: string, customerId: string, kind: BillingKind) {
     return this.build({ reference, customerId }, kind);
   }

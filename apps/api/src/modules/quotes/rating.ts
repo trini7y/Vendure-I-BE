@@ -231,7 +231,6 @@ export function insurerPriced(
   };
 }
 
-/** The proposal as the insurer reads it: each question asked, with the answer given. */
 export function proposalRows(
   productKey: string,
   eligibility: Record<string, string>,

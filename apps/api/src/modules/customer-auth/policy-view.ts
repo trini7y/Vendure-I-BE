@@ -7,7 +7,6 @@ export interface CustomerPolicyView {
   status: Policy['status'];
   product: { slug: string; title: string };
   insurer: string | null;
-  /** What the policy covers, in a line: the vehicle, the property, the plan. */
   covered: string | null;
   startDate: string | null;
   endDate: string | null;

@@ -32,7 +32,6 @@ export class AdminOrdersController {
     return this.billing.forStaff(ref(reference), 'receipt');
   }
 
-  /** Emails the receipt to the customer again, as when they say it never arrived. */
   @Post(':reference/receipt/send')
   @Roles('super_admin', 'approver', 'operations')
   @HttpCode(HttpStatus.OK)

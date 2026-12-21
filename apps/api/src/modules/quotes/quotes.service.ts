@@ -28,12 +28,10 @@ export interface QuoteView {
   startDate: string | null;
   termsVersion: number;
   heldUntil: Date;
-  /** The insurer priced this by hand after reviewing it: buy it by its reference. */
   pricedByInsurer: boolean;
   currency: string;
 }
 
-/** The furthest ahead cover may start when it is bought online. */
 const LATEST_START_DAYS = 60;
 
 @Injectable()

@@ -104,7 +104,6 @@ describe('Quotes and orders', () => {
     return (await login(server, email)).accessToken;
   }
 
-  /** Places an order for term life and pays it, so its line is waiting for the insurer. */
   async function paidOrder() {
     const created = await request(server)
       .post('/api/orders')

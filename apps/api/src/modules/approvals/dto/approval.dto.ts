@@ -26,7 +26,6 @@ export class CreateApprovalDto {
   @IsIn(APPROVAL_KINDS)
   kind!: ApprovalKind;
 
-  /** The order line or product the change is for. */
   @IsUUID()
   entityId!: string;
 
@@ -49,13 +48,11 @@ export class CreateApprovalDto {
   @Min(0)
   amountMinor?: number;
 
-  /** The name of the document backing the request, such as the insurer's decline notice. */
   @IsOptional()
   @IsString()
   @MaxLength(120)
   evidence?: string;
 
-  /** For a product change: the fields to change, as the product edit takes them. */
   @IsOptional()
   @ValidateNested()
   @Type(() => UpdateProductDto)
