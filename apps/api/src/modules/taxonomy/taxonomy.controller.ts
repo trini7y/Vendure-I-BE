@@ -13,19 +13,19 @@ export class TaxonomyController {
   }
 
   @Post('categories')
-  @Roles('super_admin', 'admin')
+  @Roles('super_admin', 'approver', 'operations')
   createCategory(@Body() dto: CreateTaxonomyTermDto) {
     return this.taxonomy.create('category', dto);
   }
 
   @Patch('categories/:id')
-  @Roles('super_admin', 'admin')
+  @Roles('super_admin', 'approver', 'operations')
   updateCategory(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateTaxonomyTermDto) {
     return this.taxonomy.update('category', id, dto);
   }
 
   @Delete('categories/:id')
-  @Roles('super_admin', 'admin')
+  @Roles('super_admin', 'approver', 'operations')
   deactivateCategory(@Param('id', ParseUUIDPipe) id: string) {
     return this.taxonomy.deactivate('category', id);
   }
@@ -36,19 +36,19 @@ export class TaxonomyController {
   }
 
   @Post('sectors')
-  @Roles('super_admin', 'admin')
+  @Roles('super_admin', 'approver', 'operations')
   createSector(@Body() dto: CreateTaxonomyTermDto) {
     return this.taxonomy.create('sector', dto);
   }
 
   @Patch('sectors/:id')
-  @Roles('super_admin', 'admin')
+  @Roles('super_admin', 'approver', 'operations')
   updateSector(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateTaxonomyTermDto) {
     return this.taxonomy.update('sector', id, dto);
   }
 
   @Delete('sectors/:id')
-  @Roles('super_admin', 'admin')
+  @Roles('super_admin', 'approver', 'operations')
   deactivateSector(@Param('id', ParseUUIDPipe) id: string) {
     return this.taxonomy.deactivate('sector', id);
   }

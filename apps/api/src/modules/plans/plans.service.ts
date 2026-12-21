@@ -9,6 +9,7 @@ import { Not, Repository } from 'typeorm';
 import { Product, Subscription, SubscriptionPlan } from '../../db/entities';
 import { ActivityService } from '../../common/activity/activity.service';
 import type { AuthenticatedAdmin } from '../auth/auth.types';
+import { assertMayChangeLivePrice } from '../../common/security/live-price';
 import type { CreatePlanDto, UpdatePlanDto } from './dto/plan.dto';
 
 export type PlanDeletion =
@@ -56,6 +57,10 @@ export class PlansService {
       throw new ConflictException(`"${product.title}" already has a plan named "${dto.name}"`);
     }
 
+    if (product.status === 'published' && (dto.isActive ?? true)) {
+      assertMayChangeLivePrice(admin);
+    }
+
     const row = await this.plans.save(
       this.plans.create({
         productId,
@@ -99,6 +104,16 @@ export class PlansService {
 
     if (dto.isActive === false) {
       await this.assertNotLastActivePlanOfPublishedProduct(existing);
+    }
+
+    const pricingChanged =
+      (dto.priceMinor !== undefined && dto.priceMinor !== existing.priceMinor) ||
+      (dto.durationValue !== undefined && dto.durationValue !== existing.durationValue) ||
+      (dto.durationUnit !== undefined && dto.durationUnit !== existing.durationUnit) ||
+      (dto.isActive === true && !existing.isActive);
+
+    if (pricingChanged && (await this.productIsPublished(existing.productId))) {
+      assertMayChangeLivePrice(admin);
     }
 
     await this.plans.update({ id }, { ...dto });
@@ -153,6 +168,10 @@ export class PlansService {
     const product = await this.products.findOne({ where: { id: productId } });
     if (!product) throw new NotFoundException('Product not found');
     return product;
+  }
+
+  private productIsPublished(productId: string): Promise<boolean> {
+    return this.products.exists({ where: { id: productId, status: 'published' } });
   }
 
   private async assertNotLastActivePlanOfPublishedProduct(plan: SubscriptionPlan): Promise<void> {

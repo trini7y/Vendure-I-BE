@@ -3,7 +3,8 @@ import type { Server } from 'node:http';
 import { AdminUser } from '../src/db/entities';
 import { REFRESH_COOKIE } from '../src/modules/auth/auth.cookies';
 import { createTestApp, resetDatabase, seedAdmin, TEST_ADMIN, type TestContext } from './helpers/app';
-import { bearer, login, readRefreshCookie, refreshCookieAttributes } from './helpers/auth';
+import { totpAt, currentTimeStep, base32Decode } from '../src/common/security/totp';
+import { bearer, login, readRefreshCookie, refreshCookieAttributes, totpCode } from './helpers/auth';
 
 describe('Admin authentication', () => {
   let context: TestContext;
@@ -25,11 +26,21 @@ describe('Admin authentication', () => {
 
   const post = (path: string) => request(server).post(`/api/admin/auth${path}`);
 
+  async function passwordStep(email = TEST_ADMIN.email): Promise<string> {
+    const response = await post('/login')
+      .send({ email, password: TEST_ADMIN.password })
+      .expect(200);
+    return response.body.challengeToken as string;
+  }
+
+  async function signInFully(email = TEST_ADMIN.email): Promise<request.Response> {
+    const challengeToken = await passwordStep(email);
+    return post('/login/two-factor').send({ challengeToken, code: totpCode() }).expect(200);
+  }
+
   describe('login', () => {
     it('returns an access token and the admin, and never the refresh token', async () => {
-      const response = await post('/login')
-        .send({ email: TEST_ADMIN.email, password: TEST_ADMIN.password })
-        .expect(200);
+      const response = await signInFully();
 
       expect(response.body.accessToken).toEqual(expect.any(String));
       expect(response.body.admin).toMatchObject({ email: TEST_ADMIN.email, role: 'super_admin' });
@@ -39,9 +50,7 @@ describe('Admin authentication', () => {
     });
 
     it('sets the refresh cookie httpOnly and scoped to the auth routes', async () => {
-      const response = await post('/login')
-        .send({ email: TEST_ADMIN.email, password: TEST_ADMIN.password })
-        .expect(200);
+      const response = await signInFully();
 
       const cookie = refreshCookieAttributes(response);
 
@@ -155,7 +164,7 @@ describe('Admin authentication', () => {
     });
 
     it('reflects a role change without waiting for expiry', async () => {
-      await seedAdmin(context.db, 'admin', 'demoted@verdure.test');
+      await seedAdmin(context.db, 'approver', 'demoted@verdure.test');
       const session = await login(server, 'demoted@verdure.test');
 
       await request(server)
@@ -165,12 +174,107 @@ describe('Admin authentication', () => {
 
       await context.db
         .getRepository(AdminUser)
-        .update({ id: session.adminId }, { role: 'viewer' });
+        .update({ id: session.adminId }, { role: 'operations' });
 
       await request(server)
         .get('/api/admin/users')
         .set(bearer(session.accessToken))
         .expect(403);
+    });
+  });
+
+  describe('two-step verification', () => {
+    it('answers the password step with a challenge only', async () => {
+      const response = await post('/login')
+        .send({ email: TEST_ADMIN.email, password: TEST_ADMIN.password })
+        .expect(200);
+
+      expect(response.body).toEqual({ twoFactorRequired: true, challengeToken: expect.any(String) });
+      expect(response.headers['set-cookie']).toBeUndefined();
+    });
+
+    it('does not accept the challenge token as an access token', async () => {
+      const challengeToken = await passwordStep();
+
+      await request(server).get('/api/admin/auth/me').set(bearer(challengeToken)).expect(401);
+    });
+
+    it('rejects a wrong code', async () => {
+      const challengeToken = await passwordStep();
+      const wrong = totpCode() === '000000' ? '111111' : '000000';
+
+      await post('/login/two-factor').send({ challengeToken, code: wrong }).expect(401);
+    });
+
+    it('refuses to reuse a code that was already accepted', async () => {
+      const code = totpCode();
+
+      await post('/login/two-factor')
+        .send({ challengeToken: await passwordStep(), code })
+        .expect(200);
+
+      await post('/login/two-factor')
+        .send({ challengeToken: await passwordStep(), code })
+        .expect(401);
+    });
+
+    it('keeps an admin without it out of the console until they set it up', async () => {
+      await seedAdmin(context.db, 'operations', 'fresh@verdure.test', { twoFactor: false });
+
+      const first = await post('/login')
+        .send({ email: 'fresh@verdure.test', password: TEST_ADMIN.password })
+        .expect(200);
+      const token = first.body.accessToken as string;
+
+      const blocked = await request(server)
+        .get('/api/admin/products')
+        .set(bearer(token))
+        .expect(403);
+      expect(blocked.body.code).toBe('two_factor_required');
+
+      const setup = await post('/two-factor/setup').set(bearer(token)).send({}).expect(200);
+      const secret = setup.body.secret as string;
+      expect(base32Decode(secret).length).toBeGreaterThanOrEqual(20);
+
+      const enabled = await post('/two-factor/enable')
+        .set(bearer(token))
+        .send({ code: totpAt(secret, currentTimeStep()) })
+        .expect(200);
+      const recoveryCodes = enabled.body.recoveryCodes as string[];
+      expect(recoveryCodes).toHaveLength(10);
+
+      const challengeToken = await passwordStep('fresh@verdure.test');
+      const session = await post('/login/two-factor')
+        .send({ challengeToken, code: recoveryCodes[0] })
+        .expect(200);
+
+      await request(server)
+        .get('/api/admin/products')
+        .set(bearer(session.body.accessToken as string))
+        .expect(200);
+
+      await post('/login/two-factor')
+        .send({ challengeToken: await passwordStep('fresh@verdure.test'), code: recoveryCodes[0] })
+        .expect(401);
+    });
+
+    it('lets only a super admin reset someone else', async () => {
+      const operatorId = await seedAdmin(context.db, 'operations', 'ops@verdure.test');
+      const operator = await login(server, 'ops@verdure.test');
+      const owner = await login(server);
+
+      await request(server)
+        .post(`/api/admin/users/${owner.adminId}/two-factor/reset`)
+        .set(bearer(operator.accessToken))
+        .expect(403);
+
+      const reset = await request(server)
+        .post(`/api/admin/users/${operatorId}/two-factor/reset`)
+        .set(bearer(owner.accessToken))
+        .expect(200);
+      expect(reset.body.twoFactorEnabled).toBe(false);
+
+      await post('/refresh').send({ refreshToken: operator.refreshToken }).expect(401);
     });
   });
 

@@ -10,10 +10,12 @@ describe('Authorisation', () => {
   let context: TestContext;
   let server: Server;
 
-  const ROLES: AdminRole[] = ['super_admin', 'admin', 'operations', 'viewer'];
+  const ROLES: AdminRole[] = ['super_admin', 'approver', 'operations', 'insurer'];
+  const STAFF: AdminRole[] = ['super_admin', 'approver', 'operations'];
   const tokens = new Map<AdminRole, string>();
   let productId: string;
   let subscriptionId: string;
+  let planId: string;
 
   beforeAll(async () => {
     context = await createTestApp();
@@ -37,6 +39,7 @@ describe('Authorisation', () => {
     const seeded = await seedSubscriptionPurchase(context.db);
     productId = seeded.product.id;
     subscriptionId = seeded.subscription.id;
+    planId = seeded.plan.id;
   });
 
   const token = (role: AdminRole): string => tokens.get(role)!;
@@ -52,7 +55,7 @@ describe('Authorisation', () => {
     {
       name: 'GET  /admin/products',
       call: (auth) => request(server).get('/api/admin/products').set(auth ?? {}),
-      allowed: ROLES,
+      allowed: STAFF,
     },
     {
       name: 'POST /admin/products',
@@ -61,7 +64,7 @@ describe('Authorisation', () => {
           .post('/api/admin/products')
           .set(auth ?? {})
           .send({ title: 'Probe Product', fulfilmentType: 'one_off_policy', priceMinor: 1000 }),
-      allowed: ['super_admin', 'admin'],
+      allowed: STAFF,
     },
     {
       name: 'POST /admin/products/:id/publish',
@@ -69,7 +72,7 @@ describe('Authorisation', () => {
         request(server)
           .post(`/api/admin/products/${productId}/publish`)
           .set(auth ?? {}),
-      allowed: ['super_admin', 'admin'],
+      allowed: ['super_admin', 'approver'],
     },
     {
       name: 'DELETE /admin/products/:id',
@@ -77,7 +80,8 @@ describe('Authorisation', () => {
         request(server)
           .delete(`/api/admin/products/${productId}`)
           .set(auth ?? {}),
-      allowed: ['super_admin', 'admin'],
+      // The seeded product is live, and taking a live product down needs an approver.
+      allowed: ['super_admin', 'approver'],
     },
     {
       name: 'POST /admin/products/:id/plans',
@@ -86,7 +90,7 @@ describe('Authorisation', () => {
           .post(`/api/admin/products/${productId}/plans`)
           .set(auth ?? {})
           .send({ name: 'Probe', priceMinor: 1000, durationValue: 1, durationUnit: 'month' }),
-      allowed: ['super_admin', 'admin'],
+      allowed: STAFF,
     },
     {
       name: 'POST /admin/partners',
@@ -95,7 +99,7 @@ describe('Authorisation', () => {
           .post('/api/admin/partners')
           .set(auth ?? {})
           .send({ name: 'Probe Underwriters' }),
-      allowed: ['super_admin', 'admin'],
+      allowed: STAFF,
     },
     {
       name: 'POST /admin/categories',
@@ -104,12 +108,12 @@ describe('Authorisation', () => {
           .post('/api/admin/categories')
           .set(auth ?? {})
           .send({ name: 'Probe Category' }),
-      allowed: ['super_admin', 'admin'],
+      allowed: STAFF,
     },
     {
       name: 'GET  /admin/users',
       call: (auth) => request(server).get('/api/admin/users').set(auth ?? {}),
-      allowed: ['super_admin', 'admin'],
+      allowed: STAFF,
     },
     {
       name: 'POST /admin/users',
@@ -121,29 +125,29 @@ describe('Authorisation', () => {
             email: `probe-${Date.now()}@verdure.test`,
             name: 'Probe User',
             password: 'a-probe-password-1',
-            role: 'viewer',
+            role: 'operations',
           }),
       allowed: ['super_admin'],
     },
     {
       name: 'GET  /admin/claims',
       call: (auth) => request(server).get('/api/admin/claims').set(auth ?? {}),
-      allowed: ROLES,
+      allowed: STAFF,
     },
     {
       name: 'GET  /admin/transactions',
       call: (auth) => request(server).get('/api/admin/transactions').set(auth ?? {}),
-      allowed: ROLES,
+      allowed: STAFF,
     },
     {
       name: 'GET  /admin/customers',
       call: (auth) => request(server).get('/api/admin/customers').set(auth ?? {}),
-      allowed: ROLES,
+      allowed: STAFF,
     },
     {
       name: 'GET  /admin/dashboard/overview',
       call: (auth) => request(server).get('/api/admin/dashboard/overview').set(auth ?? {}),
-      allowed: ROLES,
+      allowed: STAFF,
     },
     {
       name: 'POST /admin/subscriptions/:id/retry-activation',
@@ -151,7 +155,7 @@ describe('Authorisation', () => {
         request(server)
           .post(`/api/admin/subscriptions/${subscriptionId}/retry-activation`)
           .set(auth ?? {}),
-      allowed: ['super_admin', 'admin', 'operations'],
+      allowed: STAFF,
     },
     {
       name: 'GET  /catalogue/products',
@@ -209,31 +213,31 @@ describe('Authorisation', () => {
   });
 
   describe('privilege escalation', () => {
-    it('a viewer cannot promote itself', async () => {
-      const viewer = await context.db
+    it('an insurer account cannot promote itself', async () => {
+      const insurer = await context.db
         .getRepository(AdminUser)
-        .findOneByOrFail({ email: 'viewer@verdure.test' });
+        .findOneByOrFail({ email: 'insurer@verdure.test' });
 
       await request(server)
-        .patch(`/api/admin/users/${viewer.id}`)
-        .set(bearer(token('viewer')))
+        .patch(`/api/admin/users/${insurer.id}`)
+        .set(bearer(token('insurer')))
         .send({ role: 'super_admin' })
         .expect(403);
 
       const after = await context.db
         .getRepository(AdminUser)
-        .findOneByOrFail({ id: viewer.id });
-      expect(after.role).toBe('viewer');
+        .findOneByOrFail({ id: insurer.id });
+      expect(after.role).toBe('insurer');
     });
 
-    it('a viewer cannot reset anyone\'s password', async () => {
+    it('an insurer account cannot reset anyone\'s password', async () => {
       const target = await context.db
         .getRepository(AdminUser)
         .findOneByOrFail({ email: 'super_admin@verdure.test' });
 
       await request(server)
         .post(`/api/admin/users/${target.id}/password`)
-        .set(bearer(token('viewer')))
+        .set(bearer(token('insurer')))
         .send({ newPassword: 'a-stolen-password-1' })
         .expect(403);
 
@@ -260,7 +264,7 @@ describe('Authorisation', () => {
     it('a 403 does not perform the action it refused', async () => {
       await request(server)
         .post(`/api/admin/products/${productId}/publish`)
-        .set(bearer(token('viewer')))
+        .set(bearer(token('insurer')))
         .expect(403);
 
       const product = await context.db
@@ -270,7 +274,7 @@ describe('Authorisation', () => {
       expect(product.status).toBe('published');
       await request(server)
         .delete(`/api/admin/products/${productId}`)
-        .set(bearer(token('viewer')))
+        .set(bearer(token('insurer')))
         .expect(403);
 
       const afterDelete = await context.db
@@ -301,7 +305,7 @@ describe('Authorisation', () => {
       await request(server)
         .patch(`/api/admin/users/${self.id}`)
         .set(bearer(token('super_admin')))
-        .send({ role: 'viewer' })
+        .send({ role: 'operations' })
         .expect(400);
     });
 
@@ -316,16 +320,71 @@ describe('Authorisation', () => {
       await request(server)
         .patch(`/api/admin/users/${first.id}`)
         .set(bearer(session.accessToken))
-        .send({ role: 'admin' })
+        .send({ role: 'approver' })
         .expect(200);
 
-      await seedAdmin(context.db, 'admin', 'plain-admin@verdure.test');
+      await seedAdmin(context.db, 'approver', 'plain-admin@verdure.test');
 
       await request(server)
         .patch(`/api/admin/users/${second.id}`)
         .set(bearer(session.accessToken))
-        .send({ role: 'viewer' })
+        .send({ role: 'operations' })
         .expect(400);
+    });
+  });
+
+  describe('live prices', () => {
+    it('operations cannot change the price of a published product\'s plan', async () => {
+      const response = await request(server)
+        .patch(`/api/admin/plans/${planId}`)
+        .set(bearer(token('operations')))
+        .send({ priceMinor: 123_400 })
+        .expect(403);
+
+      expect(response.body.code).toBe('approval_required');
+    });
+
+    it('operations can still edit the wording', async () => {
+      await request(server)
+        .patch(`/api/admin/plans/${planId}`)
+        .set(bearer(token('operations')))
+        .send({ name: 'Renamed plan' })
+        .expect(200);
+    });
+
+    it('operations cannot take a live product down', async () => {
+      const response = await request(server)
+        .delete(`/api/admin/products/${productId}`)
+        .set(bearer(token('operations')))
+        .expect(403);
+
+      expect(response.body.code).toBe('approval_required');
+    });
+
+    it('operations cannot change a live product\'s price rule', async () => {
+      await request(server)
+        .patch(`/api/admin/products/${productId}`)
+        .set(bearer(token('operations')))
+        .send({ priceRule: 'From ₦60,000 a year' })
+        .expect(403);
+    });
+
+    it('operations can edit a live product\'s page content', async () => {
+      await request(server)
+        .patch(`/api/admin/products/${productId}`)
+        .set(bearer(token('operations')))
+        .send({
+          content: { overview: ['Cover for your phone.'], covered: ['Theft'], notCovered: [], needs: [], steps: [], faqs: [] },
+        })
+        .expect(200);
+    });
+
+    it('an approver can change the price', async () => {
+      await request(server)
+        .patch(`/api/admin/plans/${planId}`)
+        .set(bearer(token('approver')))
+        .send({ priceMinor: 123_400 })
+        .expect(200);
     });
   });
 
@@ -337,21 +396,21 @@ describe('Authorisation', () => {
 
       const response = await request(server)
         .get('/api/admin/auth/me')
-        .set(bearer(token('viewer')))
+        .set(bearer(token('insurer')))
         .query({ id: other.id })
         .expect(200);
 
-      expect(response.body.email).toBe('viewer@verdure.test');
+      expect(response.body.email).toBe('insurer@verdure.test');
     });
 
     it('changing a password changes your own, not the one in the path', async () => {
       await request(server)
         .post('/api/admin/users/me/password')
-        .set(bearer(token('viewer')))
-        .send({ currentPassword: TEST_ADMIN.password, newPassword: 'viewer-new-password-1' })
+        .set(bearer(token('insurer')))
+        .send({ currentPassword: TEST_ADMIN.password, newPassword: 'insurer-new-password-1' })
         .expect(204);
 
-      await login(server, 'viewer@verdure.test', 'viewer-new-password-1');
+      await login(server, 'insurer@verdure.test', 'insurer-new-password-1');
       await login(server, 'super_admin@verdure.test', TEST_ADMIN.password);
     });
   });

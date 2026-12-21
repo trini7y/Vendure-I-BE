@@ -28,6 +28,22 @@ import { InsurancePartner } from './insurance-partner.entity';
 import { Category, Sector } from './taxonomy.entity';
 import { SubscriptionPlan } from './subscription-plan.entity';
 
+export interface ProductPageContent {
+  overview: string[];
+  covered: string[];
+  notCovered: string[];
+  needs: string[];
+  steps: string[];
+  faqs: { q: string; a: string }[];
+}
+
+export interface ProductDisclosure {
+  id: string;
+  title: string;
+  signedOff: boolean;
+  ref?: string | null;
+}
+
 @Entity({ name: 'products' })
 @Unique('products_slug_unique', ['slug'])
 @Check('products_fulfilment_type_check', oneOf('fulfilment_type', FULFILMENT_TYPES))
@@ -83,6 +99,21 @@ export class Product {
 
   @Column({ name: 'full_description', type: 'text', nullable: true })
   fullDescription!: string | null;
+
+  @Column({ type: 'jsonb', nullable: true })
+  content!: ProductPageContent | null;
+
+  @Column({ type: 'jsonb', default: () => `'[]'::jsonb` })
+  disclosures!: ProductDisclosure[];
+
+  @Column({ name: 'price_rule', type: 'text', nullable: true })
+  priceRule!: string | null;
+
+  @Column({ name: 'price_term', type: 'text', nullable: true })
+  priceTerm!: string | null;
+
+  @Column({ name: 'approval_reference', type: 'text', nullable: true })
+  approvalReference!: string | null;
 
   @Column({ name: 'image_key', type: 'text', nullable: true })
   imageKey!: string | null;

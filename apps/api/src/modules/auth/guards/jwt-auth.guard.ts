@@ -1,4 +1,10 @@
-import { CanActivate, ExecutionContext, Injectable, UnauthorizedException } from '@nestjs/common';
+import {
+  CanActivate,
+  ExecutionContext,
+  ForbiddenException,
+  Injectable,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -6,6 +12,7 @@ import type { Request } from 'express';
 import { AdminUser } from '../../../db/entities';
 import { TokenService } from '../token.service';
 import { IS_PUBLIC_KEY } from '../decorators/public.decorator';
+import { ALLOW_WITHOUT_TWO_FACTOR_KEY } from '../decorators/two-factor.decorator';
 
 @Injectable()
 export class JwtAuthGuard implements CanActivate {
@@ -39,7 +46,15 @@ export class JwtAuthGuard implements CanActivate {
 
     const admin = await this.admins.findOne({
       where: { id: payload.sub },
-      select: { id: true, email: true, name: true, role: true, isActive: true },
+      select: {
+        id: true,
+        email: true,
+        name: true,
+        role: true,
+        isActive: true,
+        partnerId: true,
+        twoFactorEnabledAt: true,
+      },
     });
 
     if (!admin || !admin.isActive) {
@@ -51,7 +66,22 @@ export class JwtAuthGuard implements CanActivate {
       email: admin.email,
       name: admin.name,
       role: admin.role,
+      partnerId: admin.partnerId,
+      twoFactorEnabled: admin.twoFactorEnabledAt !== null,
     };
+
+    const exempt = this.reflector.getAllAndOverride<boolean>(ALLOW_WITHOUT_TWO_FACTOR_KEY, [
+      context.getHandler(),
+      context.getClass(),
+    ]);
+
+    if (!request.admin.twoFactorEnabled && !exempt) {
+      throw new ForbiddenException({
+        statusCode: 403,
+        code: 'two_factor_required',
+        message: 'Set up two-step verification before using the console.',
+      });
+    }
 
     return true;
   }

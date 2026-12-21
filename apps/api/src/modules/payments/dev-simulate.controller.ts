@@ -46,7 +46,13 @@ export class DevSimulateController {
       throw new NotFoundException();
     }
 
-    const transaction = await this.transactions.findOne({ where: { reference: dto.reference } });
+    // An order reference stands for the order's latest payment.
+    const transaction =
+      (await this.transactions.findOne({ where: { reference: dto.reference } })) ??
+      (await this.transactions.findOne({
+        where: { order: { reference: dto.reference } },
+        order: { createdAt: 'DESC' },
+      }));
 
     if (!transaction) {
       throw new BadRequestException(`No transaction with reference "${dto.reference}"`);

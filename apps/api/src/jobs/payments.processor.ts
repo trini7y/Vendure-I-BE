@@ -1,19 +1,23 @@
 import { Logger } from '@nestjs/common';
 import { Processor, WorkerHost } from '@nestjs/bullmq';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { In, Repository } from 'typeorm';
 import { UnrecoverableError, type Job } from 'bullmq';
 import type { DurationUnit } from '@vpi/shared';
 import {
   Customer,
   jsonColumn,
+  Order,
+  OrderLine,
   Policy,
+  RECEIPT_NUMBER_SQL,
   Subscription,
   Transaction,
   WebhookEvent,
 } from '../db/entities';
 import { VerdureTrace } from '../integrations/trace/trace.interface';
 import { Mailer, SmsSender } from '../integrations/notifications/notification.interfaces';
+import { ReceiptEmailService } from '../modules/quotes/receipt-email.service';
 import { ActivityService } from '../common/activity/activity.service';
 import { addDuration } from '../common/utils/duration';
 import { PAYMENTS_QUEUE, type FulfilPaymentJob } from './queues';
@@ -28,8 +32,11 @@ export class PaymentsProcessor extends WorkerHost {
     @InjectRepository(Subscription) private readonly subscriptions: Repository<Subscription>,
     @InjectRepository(Policy) private readonly policies: Repository<Policy>,
     @InjectRepository(Customer) private readonly customers: Repository<Customer>,
+    @InjectRepository(Order) private readonly orders: Repository<Order>,
+    @InjectRepository(OrderLine) private readonly orderLines: Repository<OrderLine>,
     private readonly trace: VerdureTrace,
     private readonly mailer: Mailer,
+    private readonly receipts: ReceiptEmailService,
     private readonly sms: SmsSender,
     private readonly activity: ActivityService,
   ) {
@@ -106,11 +113,7 @@ export class PaymentsProcessor extends WorkerHost {
       );
     }
 
-    if (transaction.purpose === 'subscription') {
-      await this.activateSubscription(transaction);
-    } else {
-      await this.issuePolicyRecord(transaction);
-    }
+    await this.fulfilPurchase(transaction);
   }
 
   private async fulfil(transactionId: string, payload: unknown): Promise<void> {
@@ -157,22 +160,146 @@ export class PaymentsProcessor extends WorkerHost {
       });
     }
 
-    if (transaction.purpose === 'subscription') {
-      await this.activateSubscription(transaction);
+    if (transaction.orderId) {
+      await this.orders.update(
+        { id: transaction.orderId, status: In(['pending_payment', 'payment_failed']) },
+        { status: 'paid', paidAt: new Date() },
+      );
+      await this.orderLines.update(
+        { orderId: transaction.orderId, status: 'pending' },
+        { status: 'paid' },
+      );
+      // One receipt per order, numbered when its payment is first confirmed; a repeated webhook changes nothing.
+      await this.orders
+        .createQueryBuilder()
+        .update()
+        .set({ receiptNumber: () => RECEIPT_NUMBER_SQL, receiptIssuedAt: () => 'coalesce("paid_at", now())' })
+        .where('id = :id and receipt_number is null and status = :paid', { id: transaction.orderId, paid: 'paid' })
+        .execute();
+    }
+
+    await this.fulfilPurchase(transaction);
+  }
+
+  private async fulfilPurchase(transaction: Transaction): Promise<void> {
+    if (transaction.purpose === 'order') {
+      await this.fulfilOrder(transaction);
+    } else if (transaction.purpose === 'subscription') {
+      if (!transaction.subscriptionId) throw new Error('Subscription payment has no subscription');
+      await this.activateSubscription(transaction.subscriptionId);
     } else {
       await this.issuePolicyRecord(transaction);
     }
   }
 
-  private async activateSubscription(transaction: Transaction): Promise<void> {
-    if (!transaction.subscriptionId) throw new Error('Subscription payment has no subscription');
+  /**
+   * Fulfils each line of a paid order on its own: one line failing does not hold back the others, and a retry
+   * only redoes the lines that are not yet fulfilled.
+   */
+  private async fulfilOrder(transaction: Transaction): Promise<void> {
+    if (!transaction.orderId) throw new Error('Order payment has no order');
 
+    const order = await this.orders.findOne({
+      where: { id: transaction.orderId },
+      relations: { customer: true, lines: { product: true, quote: true } },
+    });
+
+    if (!order) throw new Error(`Order ${transaction.orderId} not found`);
+
+    const failures: string[] = [];
+
+    for (const line of order.lines) {
+      // Only lines that are paid and not yet handed on, or whose hand-off failed, are worked on.
+      if (line.status !== 'paid' && line.status !== 'fulfilment_failed') continue;
+
+      try {
+        if (line.kind === 'subscription') {
+          if (!line.subscriptionId) throw new Error('Subscription line has no subscription');
+          await this.activateSubscription(line.subscriptionId);
+        } else {
+          await this.issueOrderPolicy(order, line, transaction);
+        }
+
+        await this.orderLines.update(
+          { id: line.id },
+          {
+            status: line.kind === 'subscription' ? 'active' : 'awaiting_insurer',
+            fulfilmentError: null,
+          },
+        );
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        failures.push(`${line.description}: ${message}`);
+        await this.orderLines.update(
+          { id: line.id },
+          { status: 'fulfilment_failed', fulfilmentError: message },
+        );
+      }
+    }
+
+    // The payment confirmation goes once per order, with its receipt, whatever happens to each line next.
+    await this.receipts.sendOnce(order.id);
+
+    if (failures.length) {
+      throw new Error(`Order ${order.reference} has lines not fulfilled: ${failures.join('; ')}`);
+    }
+  }
+
+  private async issueOrderPolicy(order: Order, line: OrderLine, transaction: Transaction) {
+    if (line.policyId) return;
+
+    const { product } = line;
+    const startsAt = line.startDate ? new Date(`${line.startDate}T00:00:00+01:00`) : new Date();
+    const endsAt = line.months
+      ? addDuration(startsAt, line.months, 'month')
+      : product.coveragePeriodValue && product.coveragePeriodUnit
+        ? addDuration(startsAt, product.coveragePeriodValue, product.coveragePeriodUnit)
+        : null;
+
+    const policy = await this.policies.save(
+      this.policies.create({
+        customerId: order.customerId,
+        productId: product.id,
+        transactionId: transaction.id,
+        partnerId: product.partnerId,
+        status: 'pending',
+        startsAt,
+        endsAt,
+        details: {
+          orderReference: order.reference,
+          quoteReference: line.quote?.reference ?? null,
+          summary: line.description,
+          months: line.months,
+          payPlan: line.payPlan,
+          premiumMinor: line.premiumMinor,
+          instalmentCount: line.instalmentCount,
+          instalmentMinor: line.instalmentMinor,
+          eligibility: line.quote?.eligibility ?? {},
+          answers: line.quote?.answers ?? {},
+          schedule: line.quote?.details ?? [],
+          contact: order.contact,
+        },
+      }),
+    );
+
+    await this.orderLines.update({ id: line.id }, { policyId: policy.id });
+
+    await this.activity.record({
+      actorType: 'system',
+      action: 'policy.record_created',
+      entityType: 'policy',
+      entityId: policy.id,
+      summary: `Policy record created for ${order.reference} ("${product.title}") — awaiting issuance`,
+    });
+  }
+
+  private async activateSubscription(subscriptionId: string): Promise<void> {
     const subscription = await this.subscriptions.findOne({
-      where: { id: transaction.subscriptionId },
+      where: { id: subscriptionId },
       relations: { plan: true, product: true, customer: true },
     });
 
-    if (!subscription) throw new Error(`Subscription ${transaction.subscriptionId} not found`);
+    if (!subscription) throw new Error(`Subscription ${subscriptionId} not found`);
 
     const { plan, product, customer } = subscription;
 
@@ -335,6 +462,13 @@ export class PaymentsProcessor extends WorkerHost {
         providerPayload: jsonColumn(payload as Record<string, unknown>),
       },
     );
+
+    if (transaction.orderId) {
+      await this.orders.update(
+        { id: transaction.orderId, status: 'pending_payment' },
+        { status: 'payment_failed' },
+      );
+    }
 
     await this.activity.record({
       actorType: 'system',

@@ -1,7 +1,12 @@
 import request from 'supertest';
 import type { Server } from 'node:http';
 import { REFRESH_COOKIE } from '../../src/modules/auth/auth.cookies';
-import { TEST_ADMIN } from './app';
+import { AdminUser } from '../../src/db/entities';
+import { currentTimeStep, totpAt } from '../../src/common/security/totp';
+import { TEST_ADMIN, testDb } from './app';
+
+export const totpCode = (offset = 0): string =>
+  totpAt(TEST_ADMIN.totpSecret, currentTimeStep() + offset);
 
 export interface Session {
   accessToken: string;
@@ -30,9 +35,22 @@ export async function login(
   email: string = TEST_ADMIN.email,
   password: string = TEST_ADMIN.password,
 ): Promise<Session> {
-  const response = await request(server)
+  const challenge = await request(server)
     .post('/api/admin/auth/login')
     .send({ email, password })
+    .expect(200);
+
+  if (!challenge.body.twoFactorRequired) {
+    throw new Error('Expected a two-step challenge for a seeded admin');
+  }
+
+  await testDb()
+    .getRepository(AdminUser)
+    .update({ email: email.toLowerCase() }, { twoFactorLastStep: null });
+
+  const response = await request(server)
+    .post('/api/admin/auth/login/two-factor')
+    .send({ challengeToken: challenge.body.challengeToken, code: totpCode() })
     .expect(200);
 
   return {
