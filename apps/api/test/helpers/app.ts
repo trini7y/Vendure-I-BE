@@ -7,7 +7,16 @@ import { DataSource } from 'typeorm';
 import { getDataSourceToken } from '@nestjs/typeorm';
 import { AppModule } from '../../src/app.module';
 import { PAYMENTS_QUEUE } from '../../src/jobs/queues';
-import { AdminUser } from '../../src/db/entities';
+import type { AdminRole } from '@vpi/shared';
+import { AdminUser, InsurancePartner } from '../../src/db/entities';
+import { encryptSecret } from '../../src/common/security/totp';
+
+let activeDb: DataSource | null = null;
+
+export function testDb(): DataSource {
+  if (!activeDb) throw new Error('No test app is running');
+  return activeDb;
+}
 
 export class RecordingQueue {
   readonly added: { name: string; data: unknown; opts?: { jobId?: string } }[] = [];
@@ -52,6 +61,7 @@ export async function createTestApp(): Promise<TestContext> {
   await app.init();
 
   const db = app.get<DataSource>(getDataSourceToken());
+  activeDb = db;
 
   return {
     app,
@@ -67,8 +77,8 @@ export async function createTestApp(): Promise<TestContext> {
 export async function resetDatabase(db: DataSource): Promise<void> {
   await db.query(`
     truncate table
-      activity_log, claim_events, claims, policies, webhook_events,
-      transactions, subscriptions, subscription_plans, products,
+      activity_log, claim_events, claims, policy_documents, policies, webhook_events,
+      approval_requests, order_lines, orders, quotes, transactions, subscriptions, subscription_plans, products,
       customer_email_verifications, customers, insurance_partners, categories, sectors,
       admin_refresh_tokens, admin_users
     restart identity cascade
@@ -79,14 +89,26 @@ export const TEST_ADMIN = {
   email: 'test-admin@verdure.ng',
   password: 'test-admin-password-1',
   name: 'Test Admin',
+  totpSecret: 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP',
 };
 
 export async function seedAdmin(
   db: DataSource,
-  role: 'super_admin' | 'admin' | 'operations' | 'viewer' = 'super_admin',
+  role: AdminRole = 'super_admin',
   email: string = TEST_ADMIN.email,
+  options: { twoFactor?: boolean } = {},
 ): Promise<string> {
   const admins = db.getRepository(AdminUser);
+  const twoFactor = options.twoFactor ?? true;
+
+  let partnerId: string | null = null;
+  if (role === 'insurer') {
+    const slug = `partner-${email.replace(/[^a-z0-9]/gi, '-').toLowerCase()}`;
+    const partner = await db
+      .getRepository(InsurancePartner)
+      .save({ name: `Partner for ${email}`, slug });
+    partnerId = partner.id;
+  }
 
   const row = await admins.save(
     admins.create({
@@ -94,7 +116,12 @@ export async function seedAdmin(
       name: TEST_ADMIN.name,
       passwordHash: await hash(TEST_ADMIN.password),
       role,
+      partnerId,
       isActive: true,
+      twoFactorSecret: twoFactor
+        ? encryptSecret(TEST_ADMIN.totpSecret, process.env.TOTP_ENCRYPTION_KEY!)
+        : null,
+      twoFactorEnabledAt: twoFactor ? new Date() : null,
     }),
   );
 

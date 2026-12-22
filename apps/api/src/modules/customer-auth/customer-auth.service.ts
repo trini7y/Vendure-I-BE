@@ -7,8 +7,10 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
+import { customerPolicyView } from './policy-view';
+import { documentView } from '../policies/policy-documents.service';
 import { InjectRepository } from '@nestjs/typeorm';
-import { IsNull, LessThan, Repository } from 'typeorm';
+import { In, IsNull, LessThan, Repository } from 'typeorm';
 import { createHmac, randomInt, timingSafeEqual } from 'node:crypto';
 import { AppConfig } from '../../config/config.module';
 import {
@@ -17,6 +19,7 @@ import {
   CustomerEmailVerification,
   jsonColumn,
   Policy,
+  PolicyDocument,
   Subscription,
   Transaction,
   type PendingCustomerProfile,
@@ -63,6 +66,7 @@ export class CustomerAuthService {
     @InjectRepository(CustomerEmailVerification)
     private readonly verifications: Repository<CustomerEmailVerification>,
     @InjectRepository(Policy) private readonly policies: Repository<Policy>,
+    @InjectRepository(PolicyDocument) private readonly policyDocuments: Repository<PolicyDocument>,
     @InjectRepository(Subscription) private readonly subscriptions: Repository<Subscription>,
     @InjectRepository(Transaction) private readonly transactions: Repository<Transaction>,
     @InjectRepository(Claim) private readonly claims: Repository<Claim>,
@@ -225,13 +229,27 @@ export class CustomerAuthService {
           createdAt: true,
         },
       }),
-      this.policies.find({ where: { customerId }, order: { createdAt: 'DESC' } }),
+      this.policies.find({
+        where: { customerId },
+        relations: { product: { partner: true }, partner: true },
+        order: { createdAt: 'DESC' },
+      }),
       this.subscriptions.find({ where: { customerId }, order: { createdAt: 'DESC' } }),
       this.transactions.find({ where: { customerId }, order: { createdAt: 'DESC' } }),
       this.claims.find({ where: { customerId }, order: { createdAt: 'DESC' } }),
     ]);
 
-    return { customer, policies, subscriptions, transactions, claims };
+    const documents = policies.length
+      ? await this.policyDocuments.find({
+          where: { policyId: In(policies.map((p) => p.id)) },
+          order: { createdAt: 'ASC' },
+        })
+      : [];
+    const views = policies.map((p) =>
+      customerPolicyView(p, documents.filter((d) => d.policyId === p.id).map(documentView)),
+    );
+
+    return { customer, policies: views, subscriptions, transactions, claims };
   }
 
   private async startVerification(

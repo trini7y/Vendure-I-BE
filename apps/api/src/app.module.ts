@@ -21,6 +21,9 @@ import { PaymentsModule } from './modules/payments/payments.module';
 import { ClaimsModule } from './modules/claims/claims.module';
 import { CustomerAuthModule } from './modules/customer-auth/customer-auth.module';
 import { DashboardModule } from './modules/dashboard/dashboard.module';
+import { QuotesModule } from './modules/quotes/quotes.module';
+import { ApprovalsModule } from './modules/approvals/approvals.module';
+import { PoliciesModule } from './modules/policies/policies.module';
 
 @Module({
   imports: [
@@ -46,6 +49,9 @@ import { DashboardModule } from './modules/dashboard/dashboard.module';
     ClaimsModule,
     CustomerAuthModule,
     DashboardModule,
+    QuotesModule,
+    ApprovalsModule,
+    PoliciesModule,
   ],
 })
 export class AppModule {}

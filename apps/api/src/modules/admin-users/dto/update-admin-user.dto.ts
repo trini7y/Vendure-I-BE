@@ -1,4 +1,4 @@
-import { IsBoolean, IsIn, IsOptional, IsString, MinLength } from 'class-validator';
+import { IsUUID, ValidateIf, IsBoolean, IsIn, IsOptional, IsString, MinLength } from 'class-validator';
 import { ADMIN_ROLES, type AdminRole } from '@vpi/shared';
 
 export class UpdateAdminUserDto {
@@ -14,4 +14,9 @@ export class UpdateAdminUserDto {
   @IsOptional()
   @IsBoolean()
   isActive?: boolean;
+
+  @IsOptional()
+  @ValidateIf((_, value) => value !== null)
+  @IsUUID('4', { message: 'partnerId must be an insurance partner id' })
+  partnerId?: string | null;
 }

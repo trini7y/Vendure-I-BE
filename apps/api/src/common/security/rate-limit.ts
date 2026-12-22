@@ -13,6 +13,7 @@ import { Reflector } from '@nestjs/core';
 import Redis from 'ioredis';
 import type { Request, Response } from 'express';
 import { AppConfig } from '../../config/config.module';
+import { clientIp } from './client-ip';
 
 export const RATE_LIMIT_KEY = 'vpi:rateLimit';
 
@@ -68,7 +69,7 @@ export class RateLimitGuard implements CanActivate, OnModuleInit, OnModuleDestro
 
     const request = context.switchToHttp().getRequest<Request>();
     const response = context.switchToHttp().getResponse<Response>();
-    const key = `vpi:rl:${context.getClass().name}.${context.getHandler().name}:${request.ip ?? 'unknown'}`;
+    const key = `vpi:rl:${context.getClass().name}.${context.getHandler().name}:${clientIp(request, this.config.get('CLIENT_IP_FORWARDING_KEY'))}`;
 
     const hit = await this.increment(key, options.windowMs);
 

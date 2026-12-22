@@ -2,12 +2,18 @@ import { Injectable, Logger, type OnModuleInit } from '@nestjs/common';
 import {
   CreateBucketCommand,
   DeleteObjectCommand,
+  GetObjectCommand,
   HeadBucketCommand,
   PutObjectCommand,
   S3Client,
 } from '@aws-sdk/client-s3';
 import { AppConfig } from '../../config/config.module';
-import { ObjectStorage, type PutObjectInput, type StoredObject } from './storage.interface';
+import {
+  ObjectStorage,
+  type FetchedObject,
+  type PutObjectInput,
+  type StoredObject,
+} from './storage.interface';
 
 @Injectable()
 export class S3StorageService extends ObjectStorage implements OnModuleInit {
@@ -66,6 +72,20 @@ export class S3StorageService extends ObjectStorage implements OnModuleInit {
       size: input.body.byteLength,
       contentType: input.contentType,
     };
+  }
+
+  async get(key: string): Promise<FetchedObject | null> {
+    try {
+      const result = await this.client.send(new GetObjectCommand({ Bucket: this.bucket, Key: key }));
+      if (!result.Body) return null;
+      return {
+        body: Buffer.from(await result.Body.transformToByteArray()),
+        contentType: result.ContentType ?? 'application/octet-stream',
+      };
+    } catch (error) {
+      if ((error as { name?: string }).name === 'NoSuchKey') return null;
+      throw error;
+    }
   }
 
   async delete(key: string): Promise<void> {

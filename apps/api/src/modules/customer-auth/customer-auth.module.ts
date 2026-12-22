@@ -6,6 +6,7 @@ import {
   Customer,
   CustomerEmailVerification,
   Policy,
+  PolicyDocument,
   Subscription,
   Transaction,
 } from '../../db/entities';
@@ -20,6 +21,7 @@ import { CustomerAuthService } from './customer-auth.service';
       Customer,
       CustomerEmailVerification,
       Policy,
+      PolicyDocument,
       Subscription,
       Transaction,
       Claim,
@@ -28,6 +30,6 @@ import { CustomerAuthService } from './customer-auth.service';
   ],
   controllers: [CustomerAuthController],
   providers: [CustomerAuthService, CustomerAuthGuard, PasswordService],
-  exports: [CustomerAuthService, CustomerAuthGuard],
+  exports: [CustomerAuthService, CustomerAuthGuard, JwtModule, TypeOrmModule],
 })
 export class CustomerAuthModule {}

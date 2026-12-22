@@ -15,7 +15,7 @@ export class ProductPlansController {
   }
 
   @Post()
-  @Roles('super_admin', 'admin')
+  @Roles('super_admin', 'approver', 'operations')
   create(
     @Param('productId', ParseUUIDPipe) productId: string,
     @Body() dto: CreatePlanDto,
@@ -35,7 +35,7 @@ export class PlansController {
   }
 
   @Patch(':id')
-  @Roles('super_admin', 'admin')
+  @Roles('super_admin', 'approver', 'operations')
   update(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UpdatePlanDto,
@@ -45,7 +45,7 @@ export class PlansController {
   }
 
   @Delete(':id')
-  @Roles('super_admin', 'admin')
+  @Roles('super_admin', 'approver', 'operations')
   remove(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() admin: AuthenticatedAdmin) {
     return this.plans.remove(id, admin);
   }

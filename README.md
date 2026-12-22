@@ -46,14 +46,19 @@ curl localhost:3000/api/health        # the process is up
 curl localhost:3000/api/health/ready  # the database is reachable through PgBouncer
 ```
 
-Optionally load sample customers, transactions, subscriptions and policies in
-every status the dashboard has to render. It needs one published subscription
-product and one published one-off product to exist first, and refuses to run
-when `NODE_ENV=production`:
+Optionally load demo data into an empty database: insurers, products, one staff
+account per role, customers who can sign in, and orders in every state the console
+shows (issued, waiting for the insurer, declined with a refund awaiting approval,
+waiting for payment), plus quotes waiting for and priced by the insurer. Running it
+again changes nothing, and it refuses to run when `NODE_ENV=production`:
 
 ```bash
 npm run db:seed:demo
 ```
+
+Every demo account uses the password in `DEMO_PASSWORD` (default
+`demo-password-2026`); the script prints the sign-in emails. Staff set up two-step
+verification on first sign-in.
 
 To run the API in a container rather than on the host:
 

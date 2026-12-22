@@ -2,7 +2,17 @@ import { Module } from '@nestjs/common';
 import { BullModule } from '@nestjs/bullmq';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { AppConfig } from '../config/config.module';
-import { Customer, Policy, Subscription, Transaction, WebhookEvent } from '../db/entities';
+import {
+  Customer,
+  Order,
+  OrderLine,
+  Policy,
+  Subscription,
+  Transaction,
+  WebhookEvent,
+} from '../db/entities';
+import { BillingService } from '../modules/quotes/billing.service';
+import { ReceiptEmailService } from '../modules/quotes/receipt-email.service';
 import { PaymentsProcessor } from './payments.processor';
 import { PAYMENTS_QUEUE } from './queues';
 
@@ -26,9 +36,17 @@ import { PAYMENTS_QUEUE } from './queues';
       },
     }),
     BullModule.registerQueue({ name: PAYMENTS_QUEUE }),
-    TypeOrmModule.forFeature([WebhookEvent, Transaction, Subscription, Policy, Customer]),
+    TypeOrmModule.forFeature([
+      WebhookEvent,
+      Transaction,
+      Subscription,
+      Policy,
+      Customer,
+      Order,
+      OrderLine,
+    ]),
   ],
-  providers: [PaymentsProcessor],
+  providers: [PaymentsProcessor, BillingService, ReceiptEmailService],
   exports: [BullModule],
 })
 export class JobsModule {}

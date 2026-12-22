@@ -13,3 +13,5 @@ export * from './webhook-event.entity';
 export * from './policy.entity';
 export * from './claim.entity';
 export * from './activity-log.entity';
+export * from './order.entity';
+export * from './approval-request.entity';

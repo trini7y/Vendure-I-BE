@@ -3,6 +3,7 @@ import type { Server } from 'node:http';
 import { Claim, ClaimEvent } from '../src/db/entities';
 import { createTestApp, resetDatabase, seedAdmin, TEST_ADMIN, type TestContext } from './helpers/app';
 import { seedIssuedPolicy } from './helpers/fixtures';
+import { login } from './helpers/auth';
 
 describe('Claim status workflow', () => {
   let context: TestContext;
@@ -22,16 +23,11 @@ describe('Claim status workflow', () => {
   });
 
   async function signIn(
-    role: 'super_admin' | 'operations' | 'viewer' = 'super_admin',
+    role: 'super_admin' | 'operations' | 'insurer' = 'super_admin',
     email = TEST_ADMIN.email,
   ): Promise<string> {
     await seedAdmin(context.db, role, email);
-
-    const response = await request(server)
-      .post('/api/admin/auth/login')
-      .send({ email, password: TEST_ADMIN.password });
-
-    return response.body.accessToken as string;
+    return (await login(server, email)).accessToken;
   }
 
   async function submitClaim(policyNumber: string): Promise<string> {
@@ -272,8 +268,8 @@ describe('Claim status workflow', () => {
       expect((await move(token, id, 'routed')).status).toBe(200);
     });
 
-    it('does not let a viewer move claims', async () => {
-      const viewer = await signIn('viewer', 'viewer@verdure.test');
+    it('does not let an insurer account move claims', async () => {
+      const viewer = await signIn('insurer', 'insurer@verdure.test');
       const { policy } = await seedIssuedPolicy(context.db);
       const id = await submitClaim(policy.policyNumber!);
 
@@ -294,6 +290,91 @@ describe('Claim status workflow', () => {
         .send({ status: 'routed' });
 
       expect(response.status).toBe(401);
+    });
+  });
+
+  describe('claims desk', () => {
+    const post = (token: string, path: string, body: object = {}) =>
+      request(server).post(`/api/admin/claims/${path}`).set('authorization', `Bearer ${token}`).send(body);
+
+    async function routedClaim(token: string): Promise<string> {
+      const { policy, partner } = await seedIssuedPolicy(context.db);
+      const id = await submitClaim(policy.policyNumber!);
+      await post(token, `${id}/route`, { partnerId: partner.id }).expect(201);
+      return id;
+    }
+
+    it('records the handoff, the insurer acknowledgement and the decision', async () => {
+      const token = await signIn();
+      const id = await routedClaim(token);
+
+      const routed = await request(server)
+        .get(`/api/admin/claims/${id}`)
+        .set('authorization', `Bearer ${token}`)
+        .expect(200);
+      expect(routed.body.handoffAttempts).toHaveLength(1);
+      expect(routed.body.handoffAttempts[0]).toMatchObject({ channel: 'email', result: 'Sent, waiting for acknowledgement' });
+
+      await post(token, `${id}/decision`, { outcome: 'approved', note: 'Approved before acknowledgement' }).expect(409);
+
+      const acknowledged = await post(token, `${id}/acknowledged`, { insurerReference: 'LW-CLM-20931' }).expect(200);
+      expect(acknowledged.body).toMatchObject({ status: 'in_review', insurerReference: 'LW-CLM-20931' });
+
+      const decided = await post(token, `${id}/decision`, {
+        outcome: 'partly_approved',
+        note: 'Repairs approved; the courtesy car is not covered.',
+      }).expect(200);
+      expect(decided.body).toMatchObject({ status: 'approved', decisionOutcome: 'partly_approved' });
+
+      const byReference = await request(server)
+        .get(`/api/admin/claims/by-reference/${decided.body.reference as string}`)
+        .set('authorization', `Bearer ${token}`)
+        .expect(200);
+      expect(byReference.body.id).toBe(id);
+    });
+
+    it('keeps internal notes and customer messages apart, and records evidence requests', async () => {
+      const token = await signIn();
+      const id = await routedClaim(token);
+
+      await post(token, `${id}/messages`, { kind: 'note', body: 'Called the insurer liaison.' }).expect(200);
+      await post(token, `${id}/messages`, { kind: 'staff', body: 'We have sent your claim to the insurer.' }).expect(200);
+
+      const due = new Date(Date.now() + 7 * 86_400_000).toISOString().slice(0, 10);
+      const requested = await post(token, `${id}/evidence-requests`, {
+        items: ['Police report', 'Repair estimate'],
+        dueDate: due,
+      }).expect(200);
+
+      expect(requested.body.messages.map((m: { kind: string }) => m.kind)).toEqual(['note', 'staff', 'staff']);
+      expect(requested.body.evidenceRequests[0]).toMatchObject({ items: ['Police report', 'Repair estimate'], dueDate: due });
+      expect(requested.body.evidenceRequested).toBe(true);
+
+      await post(token, `${id}/evidence-requests`, { items: ['Police report'], dueDate: '2000-01-01' }).expect(400);
+    });
+
+    it('does not escalate before the agreed acknowledgement time', async () => {
+      const token = await signIn();
+      const id = await routedClaim(token);
+
+      await post(token, `${id}/handoff/retry`, { channel: 'email' }).expect(200);
+      await post(token, `${id}/handoff/escalate`).expect(409);
+
+      await context.db
+        .getRepository(Claim)
+        .update({ id }, { flaggedAt: new Date(Date.now() - 30 * 3_600_000) });
+
+      const escalated = await post(token, `${id}/handoff/escalate`).expect(200);
+      expect(escalated.body.escalatedAt).toEqual(expect.any(String));
+      expect(escalated.body.handoffAttempts).toHaveLength(2);
+    });
+
+    it('an insurer account cannot work the desk', async () => {
+      const owner = await signIn();
+      const id = await routedClaim(owner);
+      const insurer = await signIn('insurer', 'insurer@verdure.test');
+
+      await post(insurer, `${id}/messages`, { kind: 'note', body: 'Should not be stored.' }).expect(403);
     });
   });
 });

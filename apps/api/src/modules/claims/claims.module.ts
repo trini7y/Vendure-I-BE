@@ -4,6 +4,9 @@ import {
   AdminUser,
   Claim,
   ClaimEvent,
+  ClaimEvidenceRequest,
+  ClaimHandoffAttempt,
+  ClaimMessage,
   Customer,
   InsurancePartner,
   Policy,
@@ -14,7 +17,17 @@ import { ClaimsService } from './claims.service';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([Claim, ClaimEvent, Policy, Customer, InsurancePartner, AdminUser]),
+    TypeOrmModule.forFeature([
+      Claim,
+      ClaimEvent,
+      ClaimMessage,
+      ClaimHandoffAttempt,
+      ClaimEvidenceRequest,
+      Policy,
+      Customer,
+      InsurancePartner,
+      AdminUser,
+    ]),
   ],
   controllers: [ClaimsController, PublicClaimsController],
   providers: [ClaimsService],

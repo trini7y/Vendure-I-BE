@@ -11,7 +11,16 @@ import {
   UpdateDateColumn,
   Unique,
 } from 'typeorm';
-import { CLAIM_STATUSES, type ClaimStatus } from '@vpi/shared';
+import {
+  CLAIM_DECISION_OUTCOMES,
+  CLAIM_HANDOFF_CHANNELS,
+  CLAIM_MESSAGE_KINDS,
+  CLAIM_STATUSES,
+  type ClaimDecisionOutcome,
+  type ClaimHandoffChannel,
+  type ClaimMessageKind,
+  type ClaimStatus,
+} from '@vpi/shared';
 import { oneOf, oneOfOrNull, TIMESTAMPTZ } from './_shared';
 import { AdminUser } from './admin-user.entity';
 import { Customer } from './customer.entity';
@@ -21,6 +30,7 @@ import { Policy } from './policy.entity';
 @Entity({ name: 'claims' })
 @Unique('claims_reference_unique', ['reference'])
 @Check('claims_status_check', oneOf('status', CLAIM_STATUSES))
+@Check('claims_decision_outcome_check', oneOfOrNull('decision_outcome', CLAIM_DECISION_OUTCOMES))
 @Index('claims_status_idx', ['status'])
 @Index('claims_policy_number_idx', ['policyNumber'])
 @Index('claims_partner_idx', ['partnerId'])
@@ -84,6 +94,24 @@ export class Claim {
   @Column({ name: 'closed_at', type: TIMESTAMPTZ, nullable: true })
   closedAt!: Date | null;
 
+  @Column({ name: 'insurer_reference', type: 'text', nullable: true })
+  insurerReference!: string | null;
+
+  @Column({ name: 'acknowledged_at', type: TIMESTAMPTZ, nullable: true })
+  acknowledgedAt!: Date | null;
+
+  @Column({ name: 'decision_outcome', type: 'text', nullable: true })
+  decisionOutcome!: ClaimDecisionOutcome | null;
+
+  @Column({ name: 'decision_note', type: 'text', nullable: true })
+  decisionNote!: string | null;
+
+  @Column({ name: 'decided_at', type: TIMESTAMPTZ, nullable: true })
+  decidedAt!: Date | null;
+
+  @Column({ name: 'escalated_at', type: TIMESTAMPTZ, nullable: true })
+  escalatedAt!: Date | null;
+
   @OneToMany(() => ClaimEvent, (event) => event.claim)
   events!: ClaimEvent[];
 
@@ -124,6 +152,104 @@ export class ClaimEvent {
   @ManyToOne(() => AdminUser, { onDelete: 'SET NULL', nullable: true })
   @JoinColumn({ name: 'actor_admin_id' })
   actor!: AdminUser | null;
+
+  @CreateDateColumn({ name: 'created_at', type: TIMESTAMPTZ })
+  createdAt!: Date;
+}
+
+@Entity({ name: 'claim_messages' })
+@Check('claim_messages_kind_check', oneOf('kind', CLAIM_MESSAGE_KINDS))
+@Index('claim_messages_claim_idx', ['claimId', 'createdAt'])
+export class ClaimMessage {
+  @PrimaryGeneratedColumn('uuid')
+  id!: string;
+
+  @Column({ name: 'claim_id', type: 'uuid' })
+  claimId!: string;
+
+  @ManyToOne(() => Claim, { onDelete: 'CASCADE' })
+  @JoinColumn({ name: 'claim_id' })
+  claim!: Claim;
+
+  @Column({ type: 'text' })
+  kind!: ClaimMessageKind;
+
+  @Column({ type: 'text' })
+  body!: string;
+
+  @Column({ name: 'author_admin_id', type: 'uuid', nullable: true })
+  authorAdminId!: string | null;
+
+  @ManyToOne(() => AdminUser, { onDelete: 'SET NULL', nullable: true })
+  @JoinColumn({ name: 'author_admin_id' })
+  author!: AdminUser | null;
+
+  @Column({ name: 'author_name', type: 'text', nullable: true })
+  authorName!: string | null;
+
+  @CreateDateColumn({ name: 'created_at', type: TIMESTAMPTZ })
+  createdAt!: Date;
+}
+
+@Entity({ name: 'claim_handoff_attempts' })
+@Check('claim_handoff_attempts_channel_check', oneOf('channel', CLAIM_HANDOFF_CHANNELS))
+@Index('claim_handoff_attempts_claim_idx', ['claimId', 'createdAt'])
+export class ClaimHandoffAttempt {
+  @PrimaryGeneratedColumn('uuid')
+  id!: string;
+
+  @Column({ name: 'claim_id', type: 'uuid' })
+  claimId!: string;
+
+  @ManyToOne(() => Claim, { onDelete: 'CASCADE' })
+  @JoinColumn({ name: 'claim_id' })
+  claim!: Claim;
+
+  @Column({ type: 'text' })
+  channel!: ClaimHandoffChannel;
+
+  @Column({ type: 'text' })
+  result!: string;
+
+  @Column({ name: 'actor_admin_id', type: 'uuid', nullable: true })
+  actorAdminId!: string | null;
+
+  @ManyToOne(() => AdminUser, { onDelete: 'SET NULL', nullable: true })
+  @JoinColumn({ name: 'actor_admin_id' })
+  actor!: AdminUser | null;
+
+  @CreateDateColumn({ name: 'created_at', type: TIMESTAMPTZ })
+  createdAt!: Date;
+}
+
+@Entity({ name: 'claim_evidence_requests' })
+@Index('claim_evidence_requests_claim_idx', ['claimId', 'createdAt'])
+export class ClaimEvidenceRequest {
+  @PrimaryGeneratedColumn('uuid')
+  id!: string;
+
+  @Column({ name: 'claim_id', type: 'uuid' })
+  claimId!: string;
+
+  @ManyToOne(() => Claim, { onDelete: 'CASCADE' })
+  @JoinColumn({ name: 'claim_id' })
+  claim!: Claim;
+
+  @Column({ type: 'jsonb' })
+  items!: string[];
+
+  @Column({ name: 'due_date', type: 'date' })
+  dueDate!: string;
+
+  @Column({ name: 'requested_by_admin_id', type: 'uuid', nullable: true })
+  requestedByAdminId!: string | null;
+
+  @ManyToOne(() => AdminUser, { onDelete: 'SET NULL', nullable: true })
+  @JoinColumn({ name: 'requested_by_admin_id' })
+  requestedBy!: AdminUser | null;
+
+  @Column({ name: 'fulfilled_at', type: TIMESTAMPTZ, nullable: true })
+  fulfilledAt!: Date | null;
 
   @CreateDateColumn({ name: 'created_at', type: TIMESTAMPTZ })
   createdAt!: Date;

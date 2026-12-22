@@ -4,6 +4,7 @@ import { Repository } from 'typeorm';
 import { AdminUser } from '../../db/entities';
 import { PasswordService } from './password.service';
 import { TokenService } from './token.service';
+import { TwoFactorService } from './two-factor.service';
 import type { AuthenticatedAdmin } from './auth.types';
 
 export interface LoginResult {
@@ -11,6 +12,11 @@ export interface LoginResult {
   accessToken: string;
   refreshToken: string;
   refreshExpiresAt: Date;
+}
+
+export interface TwoFactorChallenge {
+  twoFactorRequired: true;
+  challengeToken: string;
 }
 
 export interface RequestContext {
@@ -26,14 +32,19 @@ export class AuthService {
     @InjectRepository(AdminUser) private readonly admins: Repository<AdminUser>,
     private readonly passwords: PasswordService,
     private readonly tokens: TokenService,
+    private readonly twoFactor: TwoFactorService,
   ) {}
 
-  async login(email: string, password: string, context: RequestContext): Promise<LoginResult> {
+  async login(
+    email: string,
+    password: string,
+    context: RequestContext,
+  ): Promise<LoginResult | TwoFactorChallenge> {
     const admin = await this.admins.findOne({
       where: { email: email.trim().toLowerCase() },
     });
 
-    if (!admin) {
+    if (!admin || admin.inviteExpiresAt !== null) {
       await this.passwords.burnVerifyTime(password);
       throw new UnauthorizedException('Invalid email or password');
     }
@@ -48,14 +59,57 @@ export class AuthService {
       throw new UnauthorizedException('This account has been deactivated');
     }
 
+    if (admin.twoFactorEnabledAt) {
+      return {
+        twoFactorRequired: true,
+        challengeToken: await this.tokens.signTwoFactorChallenge(admin.id),
+      };
+    }
+
+    return this.completeLogin(admin, context);
+  }
+
+  async completeTwoFactorLogin(
+    challengeToken: string,
+    code: string,
+    context: RequestContext,
+  ): Promise<LoginResult> {
+    const adminId = await this.tokens.verifyTwoFactorChallenge(challengeToken);
+
+    if (!adminId) {
+      throw new UnauthorizedException('This sign-in has expired. Log in again.');
+    }
+
+    const admin = await this.admins.findOne({ where: { id: adminId } });
+
+    if (!admin || !admin.isActive) {
+      throw new UnauthorizedException('This sign-in has expired. Log in again.');
+    }
+
+    if (!(await this.twoFactor.verify(admin.id, code))) {
+      throw new UnauthorizedException('That code is not right. Check the time on your phone and try the newest code.');
+    }
+
+    return this.completeLogin(admin, context);
+  }
+
+  private async completeLogin(admin: AdminUser, context: RequestContext): Promise<LoginResult> {
     await this.admins.update({ id: admin.id }, { lastLoginAt: new Date() });
 
     this.logger.log(`Admin signed in: ${admin.email}`);
 
-    return this.issueSession(
-      { id: admin.id, email: admin.email, name: admin.name, role: admin.role },
-      context,
-    );
+    return this.issueSession(this.view(admin), context);
+  }
+
+  private view(admin: AdminUser): AuthenticatedAdmin {
+    return {
+      id: admin.id,
+      email: admin.email,
+      name: admin.name,
+      role: admin.role,
+      partnerId: admin.partnerId,
+      twoFactorEnabled: admin.twoFactorEnabledAt !== null,
+    };
   }
 
   async refresh(refreshToken: string, context: RequestContext): Promise<LoginResult> {
@@ -78,10 +132,7 @@ export class AuthService {
       throw new UnauthorizedException('Invalid or expired refresh token');
     }
 
-    return this.issueSession(
-      { id: admin.id, email: admin.email, name: admin.name, role: admin.role },
-      context,
-    );
+    return this.issueSession(this.view(admin), context);
   }
 
   async logout(refreshToken: string | undefined): Promise<void> {
