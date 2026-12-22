@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { DataSource, type EntityManager } from 'typeorm';
 import { hash } from '@node-rs/argon2';
+import Redis from 'ioredis';
 import {
   AdminUser,
   ApprovalRequest,
@@ -31,6 +32,7 @@ config({ path: resolve(__dirname, '../../../../.env') });
  * customers who can sign in, and orders in every state the console shows. Running it again changes nothing.
  *
  *   npm run db:seed:demo
+ *   npm run db:seed:demo -- --reset    empties every table first, for a clean run of the browser tests
  *
  * Every account uses DEMO_PASSWORD (default below). Staff set up two-step verification on first sign-in.
  */
@@ -48,6 +50,8 @@ async function main(): Promise<void> {
   const dataSource = await new DataSource(migrationDataSourceOptions).initialize();
 
   try {
+    if (process.argv.includes('--reset')) await emptyDatabase(dataSource);
+
     const passwordHash = await hash(PASSWORD);
     const ordersAdded = await dataSource.transaction((manager) => seed(manager, passwordHash));
 
@@ -73,6 +77,38 @@ cover and Weather Index Cover. Also a quote waiting for an insurer price, a draf
 `);
   } finally {
     await dataSource.destroy();
+  }
+}
+
+/** Deletes every row in every table except the migration history, and restarts the invoice and receipt numbers. */
+async function emptyDatabase(dataSource: DataSource): Promise<void> {
+  const tables: { tablename: string }[] = await dataSource.query(
+    `select tablename from pg_tables where schemaname = 'public' and tablename <> 'migrations'`,
+  );
+  if (tables.length) {
+    await dataSource.query(
+      `truncate table ${tables.map((t) => `"${t.tablename}"`).join(', ')} restart identity cascade`,
+    );
+  }
+  await dataSource.query('alter sequence order_invoice_number_seq restart');
+  await dataSource.query('alter sequence order_receipt_number_seq restart');
+  console.log('Emptied the database.');
+  await clearRateLimits();
+}
+
+/** Forgets the sign-in attempts counted in Redis, so repeated test runs from one machine are not refused. */
+async function clearRateLimits(): Promise<void> {
+  if (!process.env.REDIS_URL) return;
+  const redis = new Redis(process.env.REDIS_URL, { lazyConnect: true, maxRetriesPerRequest: 1 });
+  try {
+    await redis.connect();
+    const keys = await redis.keys('vpi:rl:*');
+    if (keys.length) await redis.del(...keys);
+    console.log(`Cleared ${keys.length} rate-limit counters.`);
+  } catch {
+    console.log('Redis is not reachable; rate-limit counters were left as they are.');
+  } finally {
+    redis.disconnect();
   }
 }
 
@@ -404,7 +440,7 @@ async function placeOrder(
     const startsAt = new Date(`${start}T00:00:00+01:00`);
     const issued = spec.line === 'issued';
     const policy = await manager.getRepository(Policy).save({
-      policyNumber: issued ? `LW/TL/2026/${4100 + n}` : null,
+      policyNumber: issued ? `LW-TL-2026-${4100 + n}` : null,
       customerId: buyer.id,
       productId: termLife.id,
       transactionId: transaction.id,
