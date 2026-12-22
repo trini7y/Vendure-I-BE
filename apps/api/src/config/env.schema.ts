@@ -64,6 +64,9 @@ export const envSchema = z.object({
   BRAND_NAME: z.string().trim().min(2).max(80).default('Verdure Partnering Insurtech'),
 
   TRUST_PROXY: trustProxy,
+  // Shared with the website server. With it, the website may pass on its visitor's address,
+  // so per-IP limits count each visitor instead of the website itself.
+  CLIENT_IP_FORWARDING_KEY: z.string().optional().transform((value) => value?.trim() || undefined),
   ENABLE_DEV_PAYMENT_SIMULATOR: booleanish(false),
 });
 
@@ -102,6 +105,15 @@ const productionSafeSchema = envSchema.superRefine((env, ctx) => {
       code: 'custom',
       path: ['ENABLE_DEV_PAYMENT_SIMULATOR'],
       message: 'must not be enabled in production',
+    });
+  }
+
+  const forwardingKey = env.CLIENT_IP_FORWARDING_KEY;
+  if (forwardingKey && (forwardingKey.length < 32 || PLACEHOLDER_SECRET.test(forwardingKey))) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['CLIENT_IP_FORWARDING_KEY'],
+      message: 'must be a strong, non-placeholder secret of at least 32 characters in production',
     });
   }
 

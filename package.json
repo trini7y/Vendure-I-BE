@@ -20,7 +20,7 @@
     "db:migrate": "npm run db:migrate -w @vpi/api",
     "build": "npm run build -w @vpi/shared && npm run build -w @vpi/api",
     "db:seed:admin": "npm run db:seed:admin -w @vpi/api --",
-    "db:seed:demo": "npm run db:seed:demo -w @vpi/api",
+    "db:seed:demo": "npm run db:seed:demo -w @vpi/api --",
     "test": "npm run test -w @vpi/api",
     "test:e2e": "npm run test:e2e -w @vpi/api",
     "test:all": "npm run test:all -w @vpi/api"

@@ -2,7 +2,6 @@ import { Controller, HttpCode, HttpStatus, Post, Req, UnauthorizedException } fr
 import type { RawBodyRequest } from '@nestjs/common';
 import type { Request } from 'express';
 import { Public } from '../auth/decorators/public.decorator';
-import { RateLimit } from '../../common/security/rate-limit';
 import { WebhookService } from './webhook.service';
 
 @Public()
@@ -10,7 +9,6 @@ import { WebhookService } from './webhook.service';
 export class WebhookController {
   constructor(private readonly webhooks: WebhookService) {}
 
-  @RateLimit(300, 60_000)
   @Post()
   @HttpCode(HttpStatus.OK)
   async receive(@Req() request: RawBodyRequest<Request>) {
