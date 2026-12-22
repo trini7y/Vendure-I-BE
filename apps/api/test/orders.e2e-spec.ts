@@ -366,14 +366,16 @@ describe('Quotes and orders', () => {
 
     it('refuses prices out of range and keeps insurer accounts out', async () => {
       const reference = await reviewQuote();
+      const operations = await staffToken('operations');
+      const insurer = await staffToken('insurer');
       await request(server)
         .post(`/api/admin/quotes/${reference}/insurer-price`)
-        .set('authorization', `Bearer ${await staffToken('operations')}`)
+        .set('authorization', `Bearer ${operations}`)
         .send({ premiumMinor: 50, insurerReference: 'LW-Q-1' })
         .expect(400);
       await request(server)
         .get('/api/admin/quotes')
-        .set('authorization', `Bearer ${await staffToken('insurer')}`)
+        .set('authorization', `Bearer ${insurer}`)
         .expect(403);
     });
   });

@@ -1,5 +1,6 @@
 import request from 'supertest';
 import type { Server } from 'node:http';
+import { randomUUID } from 'node:crypto';
 import { AdminUser } from '../src/db/entities';
 import { REFRESH_COOKIE } from '../src/modules/auth/auth.cookies';
 import { createTestApp, resetDatabase, seedAdmin, TEST_ADMIN, type TestContext } from './helpers/app';
@@ -166,20 +167,16 @@ describe('Admin authentication', () => {
     it('reflects a role change without waiting for expiry', async () => {
       await seedAdmin(context.db, 'approver', 'demoted@verdure.test');
       const session = await login(server, 'demoted@verdure.test');
+      const approve = `/api/admin/approvals/${randomUUID()}/approve`;
 
-      await request(server)
-        .get('/api/admin/users')
-        .set(bearer(session.accessToken))
-        .expect(200);
+      // Approving is for approvers only: past the role check, the made-up request is simply not found.
+      await request(server).post(approve).set(bearer(session.accessToken)).send({ note: 'Role check probe' }).expect(404);
 
       await context.db
         .getRepository(AdminUser)
         .update({ id: session.adminId }, { role: 'operations' });
 
-      await request(server)
-        .get('/api/admin/users')
-        .set(bearer(session.accessToken))
-        .expect(403);
+      await request(server).post(approve).set(bearer(session.accessToken)).send({ note: 'Role check probe' }).expect(403);
     });
   });
 
@@ -209,13 +206,11 @@ describe('Admin authentication', () => {
     it('refuses to reuse a code that was already accepted', async () => {
       const code = totpCode();
 
-      await post('/login/two-factor')
-        .send({ challengeToken: await passwordStep(), code })
-        .expect(200);
+      const firstChallenge = await passwordStep();
+      await post('/login/two-factor').send({ challengeToken: firstChallenge, code }).expect(200);
 
-      await post('/login/two-factor')
-        .send({ challengeToken: await passwordStep(), code })
-        .expect(401);
+      const secondChallenge = await passwordStep();
+      await post('/login/two-factor').send({ challengeToken: secondChallenge, code }).expect(401);
     });
 
     it('keeps an admin without it out of the console until they set it up', async () => {
@@ -253,8 +248,9 @@ describe('Admin authentication', () => {
         .set(bearer(session.body.accessToken as string))
         .expect(200);
 
+      const again = await passwordStep('fresh@verdure.test');
       await post('/login/two-factor')
-        .send({ challengeToken: await passwordStep('fresh@verdure.test'), code: recoveryCodes[0] })
+        .send({ challengeToken: again, code: recoveryCodes[0] })
         .expect(401);
     });
 

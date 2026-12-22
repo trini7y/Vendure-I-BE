@@ -53,7 +53,7 @@ export interface ProductDisclosure {
 @Check('products_price_non_negative_check', `"price_minor" is null or "price_minor" >= 0`)
 @Check(
   'products_one_off_needs_price_check',
-  `"fulfilment_type" <> 'one_off_policy' or "price_minor" is not null`,
+  `"fulfilment_type" <> 'one_off_policy' or "cta_type" = 'request_quote' or "price_minor" is not null`,
 )
 @Check(
   'products_external_link_needs_destination_check',

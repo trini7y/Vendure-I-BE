@@ -90,7 +90,8 @@ describe('Authorisation', () => {
           .post(`/api/admin/products/${productId}/plans`)
           .set(auth ?? {})
           .send({ name: 'Probe', priceMinor: 1000, durationValue: 1, durationUnit: 'month' }),
-      allowed: STAFF,
+      // A new active plan changes a live product's prices, which needs an approver.
+      allowed: ['super_admin', 'approver'],
     },
     {
       name: 'POST /admin/partners',
@@ -392,7 +393,7 @@ describe('Authorisation', () => {
     it('a token cannot be used to act as another admin', async () => {
       const other = await context.db
         .getRepository(AdminUser)
-        .findOneByOrFail({ email: 'admin@verdure.test' });
+        .findOneByOrFail({ email: 'super_admin@verdure.test' });
 
       const response = await request(server)
         .get('/api/admin/auth/me')
