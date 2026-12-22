@@ -19,6 +19,7 @@ import { CurrentUser } from './decorators/current-user.decorator';
 import { clearRefreshCookie, readRefreshToken, setRefreshCookie } from './auth.cookies';
 import type { AuthenticatedAdmin } from './auth.types';
 import { RateLimit } from '../../common/security/rate-limit';
+import { clientIp } from '../../common/security/client-ip';
 import { AnyAdmin } from './decorators/roles.decorator';
 import { AllowWithoutTwoFactor } from './decorators/two-factor.decorator';
 import { TwoFactorCodeDto, TwoFactorLoginDto } from './dto/two-factor.dto';
@@ -41,7 +42,7 @@ export class AuthController {
     @Req() request: Request,
     @Res({ passthrough: true }) response: Response,
   ) {
-    const result = await this.auth.login(dto.email, dto.password, requestContext(request));
+    const result = await this.auth.login(dto.email, dto.password, requestContext(request, this.config));
     if ('twoFactorRequired' in result) return result;
     return this.respondWithSession(result, response);
   }
@@ -58,7 +59,7 @@ export class AuthController {
     const result = await this.auth.completeTwoFactorLogin(
       dto.challengeToken,
       dto.code,
-      requestContext(request),
+      requestContext(request, this.config),
     );
     return this.respondWithSession(result, response);
   }
@@ -73,7 +74,6 @@ export class AuthController {
 
   @AnyAdmin()
   @AllowWithoutTwoFactor()
-  @RateLimit(10, 15 * 60_000)
   @Post('two-factor/enable')
   @HttpCode(HttpStatus.OK)
   enableTwoFactor(@CurrentUser() admin: AuthenticatedAdmin, @Body() dto: TwoFactorCodeDto) {
@@ -81,7 +81,6 @@ export class AuthController {
   }
 
   @AnyAdmin()
-  @RateLimit(10, 15 * 60_000)
   @Post('two-factor/recovery-codes')
   @HttpCode(HttpStatus.OK)
   regenerateRecoveryCodes(
@@ -103,7 +102,6 @@ export class AuthController {
   }
 
   @Public()
-  @RateLimit(60, 15 * 60_000)
   @Post('refresh')
   @HttpCode(HttpStatus.OK)
   async refresh(
@@ -117,7 +115,7 @@ export class AuthController {
       throw new UnauthorizedException('No refresh token supplied');
     }
 
-    const result = await this.auth.refresh(token, requestContext(request));
+    const result = await this.auth.refresh(token, requestContext(request, this.config));
     return this.respondWithSession(result, response);
   }
 
@@ -164,9 +162,9 @@ export class AuthController {
   }
 }
 
-function requestContext(request: Request) {
+function requestContext(request: Request, config: AppConfig) {
   return {
     userAgent: request.headers['user-agent'],
-    ipAddress: request.ip,
+    ipAddress: clientIp(request, config.get('CLIENT_IP_FORWARDING_KEY')),
   };
 }
