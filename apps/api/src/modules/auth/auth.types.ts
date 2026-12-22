@@ -5,6 +5,8 @@ export interface AuthenticatedAdmin {
   email: string;
   name: string;
   role: AdminRole;
+  partnerId: string | null;
+  twoFactorEnabled: boolean;
 }
 
 declare module 'express' {

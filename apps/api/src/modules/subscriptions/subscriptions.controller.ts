@@ -25,7 +25,7 @@ export class SubscriptionsController {
   }
 
   @Post(':id/retry-activation')
-  @Roles('super_admin', 'admin', 'operations')
+  @Roles('super_admin', 'approver', 'operations')
   @HttpCode(HttpStatus.ACCEPTED)
   retryActivation(
     @Param('id', ParseUUIDPipe) id: string,

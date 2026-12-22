@@ -23,6 +23,8 @@ import { Product } from './product.entity';
 import { Subscription } from './subscription.entity';
 import { SubscriptionPlan } from './subscription-plan.entity';
 
+import { Order } from './order.entity';
+
 @Entity({ name: 'transactions' })
 @Unique('transactions_reference_unique', ['reference'])
 @Check('transactions_purpose_check', oneOf('purpose', TRANSACTION_PURPOSES))
@@ -58,6 +60,13 @@ export class Transaction {
   @ManyToOne(() => Subscription, { onDelete: 'SET NULL', nullable: true })
   @JoinColumn({ name: 'subscription_id' })
   subscription!: Subscription | null;
+
+  @Column({ name: 'order_id', type: 'uuid', nullable: true })
+  orderId!: string | null;
+
+  @ManyToOne(() => Order, { onDelete: 'SET NULL', nullable: true })
+  @JoinColumn({ name: 'order_id' })
+  order!: Order | null;
 
   @Column({ name: 'product_id', type: 'uuid', nullable: true })
   productId!: string | null;

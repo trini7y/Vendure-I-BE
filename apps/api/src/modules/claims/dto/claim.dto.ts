@@ -1,5 +1,9 @@
 import {
+  ArrayMaxSize,
+  ArrayMinSize,
+  IsArray,
   IsDateString,
+  Matches,
   IsEmail,
   IsIn,
   IsOptional,
@@ -9,7 +13,14 @@ import {
   MinLength,
 } from 'class-validator';
 import { Transform } from 'class-transformer';
-import { CLAIM_STATUSES, type ClaimStatus } from '@vpi/shared';
+import {
+  CLAIM_DECISION_OUTCOMES,
+  CLAIM_HANDOFF_CHANNELS,
+  CLAIM_STATUSES,
+  type ClaimDecisionOutcome,
+  type ClaimHandoffChannel,
+  type ClaimStatus,
+} from '@vpi/shared';
 import { PaginationDto } from '../../../common/dto/pagination.dto';
 
 export class CreateClaimDto {
@@ -94,4 +105,54 @@ export class AssignClaimDto {
   @IsOptional()
   @IsUUID()
   adminUserId?: string | null;
+}
+
+const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
+
+export class InsurerAcknowledgedDto {
+  @Transform(trim)
+  @IsString()
+  @Matches(/^[A-Za-z0-9][A-Za-z0-9/-]{3,59}$/, { message: 'Enter the claim reference the insurer gave' })
+  insurerReference!: string;
+}
+
+export class ClaimDecisionDto {
+  @IsIn(CLAIM_DECISION_OUTCOMES, { message: `outcome must be one of: ${CLAIM_DECISION_OUTCOMES.join(', ')}` })
+  outcome!: ClaimDecisionOutcome;
+
+  @Transform(trim)
+  @IsString()
+  @MinLength(10, { message: 'Say what the insurer decided, in plain language' })
+  @MaxLength(1000)
+  note!: string;
+}
+
+export class ClaimMessageDto {
+  @IsIn(['staff', 'note'], { message: 'kind must be staff or note' })
+  kind!: 'staff' | 'note';
+
+  @Transform(trim)
+  @IsString()
+  @MinLength(5, { message: 'Write the message' })
+  @MaxLength(2000)
+  body!: string;
+}
+
+export class ClaimEvidenceRequestDto {
+  @IsArray()
+  @ArrayMinSize(1, { message: 'Choose at least one document' })
+  @ArrayMaxSize(10)
+  @IsString({ each: true })
+  @MinLength(2, { each: true })
+  @MaxLength(80, { each: true })
+  items!: string[];
+
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: 'dueDate must be a date like 2026-01-31' })
+  @IsDateString({ strict: true }, { message: 'dueDate must be a real date' })
+  dueDate!: string;
+}
+
+export class HandoffRetryDto {
+  @IsIn(CLAIM_HANDOFF_CHANNELS, { message: `channel must be one of: ${CLAIM_HANDOFF_CHANNELS.join(', ')}` })
+  channel!: ClaimHandoffChannel;
 }

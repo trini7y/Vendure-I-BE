@@ -379,4 +379,53 @@ describe('Products', () => {
       expect(byStatus.body.total).toBe(0);
     });
   });
+
+  describe('product page content', () => {
+    const content = {
+      overview: ['Cover for your car against accident, fire and theft.'],
+      covered: ['Accident damage', 'Theft'],
+      notCovered: ['Racing'],
+      needs: ['Vehicle licence'],
+      steps: ['Get a quote', 'Pay', 'Receive your certificate'],
+      faqs: [{ q: 'Is towing included?', a: 'Yes, up to 50 km.' }],
+    };
+
+    it('stores the page content, disclosures and price rule', async () => {
+      const { body } = await create(draft).expect(201);
+
+      const saved = await request(server)
+        .patch(`/api/admin/products/${body.id as string}`)
+        .set(bearer(token))
+        .send({
+          content,
+          disclosures: [{ id: 'd1', title: 'Key facts and exclusions', signedOff: true, ref: 'SGN-2026-0041' }],
+          priceRule: '₦45,000 a year',
+          priceTerm: '12 months',
+          approvalReference: 'APR-2026-0214',
+        })
+        .expect(200);
+
+      expect(saved.body).toMatchObject({ content, priceRule: '₦45,000 a year', approvalReference: 'APR-2026-0214' });
+      expect(saved.body.disclosures).toHaveLength(1);
+    });
+
+    it('refuses malformed content and references', async () => {
+      const { body } = await create(draft).expect(201);
+      const patch = (b: object) =>
+        request(server).patch(`/api/admin/products/${body.id as string}`).set(bearer(token)).send(b);
+
+      await patch({ content: { ...content, faqs: [{ q: 'Q?' }] } }).expect(400);
+      await patch({ content: { ...content, covered: 'Everything' } }).expect(400);
+      await patch({ approvalReference: 'approved' }).expect(400);
+      await patch({ disclosures: [{ id: 'd1', title: 'Key facts', signedOff: true, ref: 'yes' }] }).expect(400);
+    });
+
+    it('lets a quote product exist and publish without a fixed price', async () => {
+      const { priceMinor: _priceMinor, ...quote } = draft;
+      const { body } = await create({ ...quote, ctaType: 'request_quote' }).expect(201);
+      expect(body.priceMinor).toBeNull();
+
+      await request(server).post(`/api/admin/products/${body.id as string}/publish`).set(bearer(token)).expect(201);
+    });
+  });
 });

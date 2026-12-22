@@ -13,7 +13,10 @@ export class ConsoleMailer extends Mailer {
   send(message: EmailMessage): Promise<void> {
     this.logger.log(
       `\n--- email ---\nfrom: ${this.config.get('MAIL_FROM')}\nto: ${message.to}\n` +
-        `subject: ${message.subject}\n\n${message.body}\n-------------`,
+        `subject: ${message.subject}\n\n${message.body}\n` +
+        (message.html ? `[html version: ${message.html.length} characters]\n` : '') +
+        (message.attachments ?? []).map((a) => `[attached: ${a.filename}, ${a.contentType}, ${a.content.byteLength} bytes]\n`).join('') +
+        `-------------`,
     );
     return Promise.resolve();
   }

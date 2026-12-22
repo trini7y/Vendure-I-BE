@@ -53,7 +53,7 @@ export class CheckoutService {
 
     this.allowedCallbackUrl(dto.callbackUrl);
 
-    const customerId = await this.resolveCustomer(dto);
+    const customerId = await this.resolveCustomer(dto.customer, dto.details);
 
     return product.fulfilmentType === 'subscription'
       ? this.startSubscription(product, dto, customerId)
@@ -182,7 +182,7 @@ export class CheckoutService {
     };
   }
 
-  private allowedCallbackUrl(url: string | undefined): string | undefined {
+  allowedCallbackUrl(url: string | undefined): string | undefined {
     if (!url) return undefined;
 
     if (/^\/(?![\/\\])/.test(url)) return url;
@@ -204,7 +204,11 @@ export class CheckoutService {
     return url;
   }
 
-  private async resolveCustomer(dto: CheckoutDto): Promise<string> {
+  async resolveCustomer(
+    input: CheckoutDto['customer'],
+    details?: Record<string, unknown>,
+  ): Promise<string> {
+    const dto = { customer: input, details };
     const existing = await this.customers.findOne({ where: { email: dto.customer.email } });
 
     if (existing) {

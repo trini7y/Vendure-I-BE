@@ -19,6 +19,7 @@ import { ActivityService } from '../../common/activity/activity.service';
 import { paginate, type Paginated } from '../../common/dto/pagination.dto';
 import { uniqueSlug } from '../../common/utils/slug';
 import type { AuthenticatedAdmin } from '../auth/auth.types';
+import { assertMayChangeLivePrice } from '../../common/security/live-price';
 import type { CreateProductDto } from './dto/create-product.dto';
 import type { UpdateProductDto } from './dto/update-product.dto';
 import type { QueryProductsDto } from './dto/query-products.dto';
@@ -106,6 +107,22 @@ export class ProductsService {
     const existing = await this.findById(id);
     await this.assertLookupsExist(dto);
 
+    const changes = <K extends keyof ProductView>(key: K) =>
+      dto[key as keyof UpdateProductDto] !== undefined && dto[key as keyof UpdateProductDto] !== existing[key];
+    const pricingKeys = [
+      'priceMinor',
+      'priceRule',
+      'priceTerm',
+      'approvalReference',
+      'currency',
+      'coveragePeriodValue',
+      'coveragePeriodUnit',
+      'fulfilmentType',
+    ] as const;
+    if (existing.status === 'published' && pricingKeys.some(changes)) {
+      assertMayChangeLivePrice(admin);
+    }
+
     if (dto.fulfilmentType && dto.fulfilmentType !== existing.fulfilmentType) {
       if (await this.transactions.exists({ where: { productId: id } })) {
         throw new ConflictException(
@@ -183,6 +200,10 @@ export class ProductsService {
 
   async archive(id: string, admin: AuthenticatedAdmin): Promise<ProductView> {
     const product = await this.findById(id);
+
+    if (product.status === 'published') {
+      assertMayChangeLivePrice(admin);
+    }
     await this.products.update({ id }, { status: 'archived' });
 
     await this.activity.record({
@@ -308,6 +329,18 @@ export class ProductsService {
       ...(dto.ctaType !== undefined && { ctaType: dto.ctaType }),
       ...(dto.ctaDestination !== undefined && { ctaDestination: dto.ctaDestination }),
       ...(dto.sortOrder !== undefined && { sortOrder: dto.sortOrder }),
+      ...(dto.content !== undefined && { content: { ...dto.content } }),
+      ...(dto.disclosures !== undefined && {
+        disclosures: dto.disclosures.map((d) => ({
+          id: d.id,
+          title: d.title,
+          signedOff: d.signedOff,
+          ref: d.ref ?? null,
+        })),
+      }),
+      ...(dto.priceRule !== undefined && { priceRule: dto.priceRule || null }),
+      ...(dto.priceTerm !== undefined && { priceTerm: dto.priceTerm || null }),
+      ...(dto.approvalReference !== undefined && { approvalReference: dto.approvalReference }),
     };
   }
 
@@ -318,7 +351,11 @@ export class ProductsService {
       problems.push('a short description is required');
     }
 
-    if (product.fulfilmentType === 'one_off_policy' && product.priceMinor === null) {
+    if (
+      product.fulfilmentType === 'one_off_policy' &&
+      product.ctaType !== 'request_quote' &&
+      product.priceMinor === null
+    ) {
       problems.push('a price is required');
     }
 

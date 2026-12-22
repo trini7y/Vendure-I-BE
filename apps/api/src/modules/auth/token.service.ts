@@ -36,6 +36,25 @@ export class TokenService {
     });
   }
 
+  async signTwoFactorChallenge(adminId: string): Promise<string> {
+    return this.jwt.signAsync(
+      { sub: adminId, kind: 'admin_2fa_challenge' },
+      { secret: this.config.get('JWT_ACCESS_SECRET'), algorithm: 'HS256', expiresIn: 5 * 60 },
+    );
+  }
+
+  async verifyTwoFactorChallenge(token: string): Promise<string | null> {
+    try {
+      const payload = await this.jwt.verifyAsync<{ sub: string; kind?: string }>(token, {
+        secret: this.config.get('JWT_ACCESS_SECRET'),
+        algorithms: ['HS256'],
+      });
+      return payload.kind === 'admin_2fa_challenge' ? payload.sub : null;
+    } catch {
+      return null;
+    }
+  }
+
   async verifyAccessToken(token: string): Promise<AccessTokenPayload> {
     const payload = await this.jwt.verifyAsync<AccessTokenPayload>(token, {
       secret: this.config.get('JWT_ACCESS_SECRET'),

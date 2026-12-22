@@ -19,12 +19,17 @@ import { CurrentUser } from './decorators/current-user.decorator';
 import { clearRefreshCookie, readRefreshToken, setRefreshCookie } from './auth.cookies';
 import type { AuthenticatedAdmin } from './auth.types';
 import { RateLimit } from '../../common/security/rate-limit';
+import { AnyAdmin } from './decorators/roles.decorator';
+import { AllowWithoutTwoFactor } from './decorators/two-factor.decorator';
+import { TwoFactorCodeDto, TwoFactorLoginDto } from './dto/two-factor.dto';
+import { TwoFactorService } from './two-factor.service';
 
 @Controller('admin/auth')
 export class AuthController {
   constructor(
     private readonly auth: AuthService,
     private readonly config: AppConfig,
+    private readonly twoFactor: TwoFactorService,
   ) {}
 
   @Public()
@@ -37,7 +42,64 @@ export class AuthController {
     @Res({ passthrough: true }) response: Response,
   ) {
     const result = await this.auth.login(dto.email, dto.password, requestContext(request));
+    if ('twoFactorRequired' in result) return result;
     return this.respondWithSession(result, response);
+  }
+
+  @Public()
+  @RateLimit(10, 15 * 60_000)
+  @Post('login/two-factor')
+  @HttpCode(HttpStatus.OK)
+  async loginTwoFactor(
+    @Body() dto: TwoFactorLoginDto,
+    @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    const result = await this.auth.completeTwoFactorLogin(
+      dto.challengeToken,
+      dto.code,
+      requestContext(request),
+    );
+    return this.respondWithSession(result, response);
+  }
+
+  @AnyAdmin()
+  @AllowWithoutTwoFactor()
+  @Post('two-factor/setup')
+  @HttpCode(HttpStatus.OK)
+  startTwoFactorSetup(@CurrentUser() admin: AuthenticatedAdmin) {
+    return this.twoFactor.startSetup(admin.id);
+  }
+
+  @AnyAdmin()
+  @AllowWithoutTwoFactor()
+  @RateLimit(10, 15 * 60_000)
+  @Post('two-factor/enable')
+  @HttpCode(HttpStatus.OK)
+  enableTwoFactor(@CurrentUser() admin: AuthenticatedAdmin, @Body() dto: TwoFactorCodeDto) {
+    return this.twoFactor.enable(admin.id, dto.code);
+  }
+
+  @AnyAdmin()
+  @RateLimit(10, 15 * 60_000)
+  @Post('two-factor/recovery-codes')
+  @HttpCode(HttpStatus.OK)
+  regenerateRecoveryCodes(
+    @CurrentUser() admin: AuthenticatedAdmin,
+    @Body() dto: TwoFactorCodeDto,
+  ) {
+    return this.twoFactor.regenerateRecoveryCodes(admin.id, dto.code);
+  }
+
+  @AnyAdmin()
+  @Get('two-factor')
+  async twoFactorStatus(@CurrentUser() admin: AuthenticatedAdmin) {
+    return {
+      enabled: admin.twoFactorEnabled,
+      recoveryCodesLeft: admin.twoFactorEnabled
+        ? await this.twoFactor.remainingRecoveryCodes(admin.id)
+        : 0,
+    };
   }
 
   @Public()
@@ -71,6 +133,8 @@ export class AuthController {
     clearRefreshCookie(response, this.config);
   }
 
+  @AnyAdmin()
+  @AllowWithoutTwoFactor()
   @Post('logout-all')
   @HttpCode(HttpStatus.NO_CONTENT)
   async logoutAll(
@@ -81,6 +145,8 @@ export class AuthController {
     clearRefreshCookie(response, this.config);
   }
 
+  @AnyAdmin()
+  @AllowWithoutTwoFactor()
   @Get('me')
   me(@CurrentUser() admin: AuthenticatedAdmin): AuthenticatedAdmin {
     return admin;

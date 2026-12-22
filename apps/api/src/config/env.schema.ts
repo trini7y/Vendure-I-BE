@@ -37,11 +37,14 @@ export const envSchema = z.object({
 
   JWT_ACCESS_SECRET: z.string().min(16),
   JWT_REFRESH_SECRET: z.string().min(16),
+  TOTP_ENCRYPTION_KEY: z.string().min(32),
   JWT_ACCESS_TTL: z.string().default('15m'),
   JWT_REFRESH_TTL: z.string().default('7d'),
   COOKIE_SECURE: booleanish(false),
   COOKIE_SAMESITE: z.enum(['lax', 'strict', 'none']).default('lax'),
   COOKIE_DOMAIN: z.string().optional(),
+  ADMIN_CONSOLE_URL: z.string().url().optional(),
+  CUSTOMER_SITE_URL: z.string().url().optional(),
   CORS_ORIGINS: z
     .string()
     .default('http://localhost:4200')
@@ -58,6 +61,7 @@ export const envSchema = z.object({
   MAILER_DRIVER: z.string().default('console'),
   SMS_DRIVER: z.string().default('console'),
   MAIL_FROM: z.string().default('VPI <no-reply@vpi.local>'),
+  BRAND_NAME: z.string().trim().min(2).max(80).default('Verdure Partnering Insurtech'),
 
   TRUST_PROXY: trustProxy,
   ENABLE_DEV_PAYMENT_SIMULATOR: booleanish(false),
@@ -70,7 +74,12 @@ const PLACEHOLDER_SECRET = /change_me|changeme|^dev_|local/i;
 const productionSafeSchema = envSchema.superRefine((env, ctx) => {
   if (env.NODE_ENV !== 'production') return;
 
-  for (const key of ['JWT_ACCESS_SECRET', 'JWT_REFRESH_SECRET', 'PAYMENT_WEBHOOK_SECRET'] as const) {
+  for (const key of [
+    'JWT_ACCESS_SECRET',
+    'JWT_REFRESH_SECRET',
+    'PAYMENT_WEBHOOK_SECRET',
+    'TOTP_ENCRYPTION_KEY',
+  ] as const) {
     if (env[key].length < 32 || PLACEHOLDER_SECRET.test(env[key])) {
       ctx.addIssue({
         code: 'custom',

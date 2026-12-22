@@ -1,8 +1,16 @@
+export interface EmailAttachment {
+  filename: string;
+  contentType: string;
+  content: Buffer;
+}
+
 export interface EmailMessage {
   to: string;
   subject: string;
   body: string;
+  html?: string;
   replyTo?: string;
+  attachments?: EmailAttachment[];
 }
 
 export interface SmsMessage {

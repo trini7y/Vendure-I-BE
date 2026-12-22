@@ -18,19 +18,19 @@ export class PartnersController {
   }
 
   @Post()
-  @Roles('super_admin', 'admin')
+  @Roles('super_admin', 'approver', 'operations')
   create(@Body() dto: CreatePartnerDto) {
     return this.partners.create(dto);
   }
 
   @Patch(':id')
-  @Roles('super_admin', 'admin')
+  @Roles('super_admin', 'approver', 'operations')
   update(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdatePartnerDto) {
     return this.partners.update(id, dto);
   }
 
   @Delete(':id')
-  @Roles('super_admin', 'admin')
+  @Roles('super_admin', 'approver', 'operations')
   deactivate(@Param('id', ParseUUIDPipe) id: string) {
     return this.partners.deactivate(id);
   }

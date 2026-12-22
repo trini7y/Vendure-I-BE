@@ -6,12 +6,15 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, type SelectQueryBuilder } from 'typeorm';
+import { In, IsNull, Repository, type SelectQueryBuilder } from 'typeorm';
 import type { ClaimStatus } from '@vpi/shared';
 import {
   AdminUser,
   Claim,
   ClaimEvent,
+  ClaimEvidenceRequest,
+  ClaimHandoffAttempt,
+  ClaimMessage,
   InsurancePartner,
   Policy,
 } from '../../db/entities';
@@ -22,12 +25,21 @@ import { generateReference } from '../../common/utils/reference';
 import type { AuthenticatedAdmin } from '../auth/auth.types';
 import { canTransition, describeTransitionFailure, OPEN_CLAIM_STATUSES } from './claim-workflow';
 import type {
+  ClaimDecisionDto,
+  ClaimEvidenceRequestDto,
+  ClaimMessageDto,
+  HandoffRetryDto,
+  InsurerAcknowledgedDto,
   AssignClaimDto,
   CreateClaimDto,
   QueryClaimsDto,
   RouteClaimDto,
   UpdateClaimStatusDto,
 } from './dto/claim.dto';
+
+export const CLAIM_ACK_AGREED_HOURS = 24;
+
+const SENT = 'Sent, waiting for acknowledgement';
 
 @Injectable()
 export class ClaimsService {
@@ -39,6 +51,9 @@ export class ClaimsService {
     @InjectRepository(Policy) private readonly policies: Repository<Policy>,
     @InjectRepository(InsurancePartner) private readonly partners: Repository<InsurancePartner>,
     @InjectRepository(AdminUser) private readonly admins: Repository<AdminUser>,
+    @InjectRepository(ClaimMessage) private readonly messages: Repository<ClaimMessage>,
+    @InjectRepository(ClaimHandoffAttempt) private readonly attempts: Repository<ClaimHandoffAttempt>,
+    @InjectRepository(ClaimEvidenceRequest) private readonly evidence: Repository<ClaimEvidenceRequest>,
     private readonly mailer: Mailer,
     private readonly sms: SmsSender,
     private readonly activity: ActivityService,
@@ -126,7 +141,29 @@ export class ClaimsService {
       .skip(query.offset)
       .getManyAndCount();
 
-    return paginate(rows.map((row) => this.toView(row)), total, query.page, query.limit);
+    const waiting = new Set(
+      rows.length
+        ? (
+            await this.evidence.find({
+              where: { claimId: In(rows.map((row) => row.id)), fulfilledAt: IsNull() },
+              select: { claimId: true },
+            })
+          ).map((request) => request.claimId)
+        : [],
+    );
+
+    return paginate(
+      rows.map((row) => ({ ...this.toView(row), evidenceRequested: waiting.has(row.id) })),
+      total,
+      query.page,
+      query.limit,
+    );
+  }
+
+  async findByReference(reference: string) {
+    const claim = await this.claims.findOne({ where: { reference }, select: { id: true } });
+    if (!claim) throw new NotFoundException('Claim not found');
+    return this.findById(claim.id);
   }
 
   async findById(id: string) {
@@ -149,7 +186,295 @@ export class ClaimsService {
       .orderBy('event.created_at', 'ASC')
       .getRawMany();
 
-    return { ...this.toView(claim), timeline };
+    const [messages, attempts, evidenceRequests] = await Promise.all([
+      this.messages.find({
+        where: { claimId: id },
+        relations: { author: true },
+        order: { createdAt: 'ASC' },
+      }),
+      this.attempts.find({
+        where: { claimId: id },
+        relations: { actor: true },
+        order: { createdAt: 'ASC' },
+      }),
+      this.evidence.find({
+        where: { claimId: id },
+        relations: { requestedBy: true },
+        order: { createdAt: 'ASC' },
+      }),
+    ]);
+
+    return {
+      ...this.toView(claim),
+      evidenceRequested: evidenceRequests.some((request) => request.fulfilledAt === null),
+      timeline,
+      messages: messages.map((message) => ({
+        id: message.id,
+        kind: message.kind,
+        body: message.body,
+        authorName: message.author?.name ?? message.authorName,
+        createdAt: message.createdAt,
+      })),
+      handoffAttempts: attempts.map((attempt) => ({
+        id: attempt.id,
+        channel: attempt.channel,
+        result: attempt.result,
+        actorName: attempt.actor?.name ?? null,
+        createdAt: attempt.createdAt,
+      })),
+      evidenceRequests: evidenceRequests.map((request) => ({
+        id: request.id,
+        items: request.items,
+        dueDate: request.dueDate,
+        requestedByName: request.requestedBy?.name ?? null,
+        fulfilledAt: request.fulfilledAt,
+        createdAt: request.createdAt,
+      })),
+    };
+  }
+
+  async recordAcknowledged(id: string, dto: InsurerAcknowledgedDto, admin: AuthenticatedAdmin) {
+    const claim = await this.requireClaim(id);
+
+    if (claim.status !== 'routed') {
+      throw new ConflictException('This claim is not waiting for the insurer to acknowledge it.');
+    }
+
+    const changed = await this.claims.update(
+      { id, status: 'routed' },
+      {
+        status: 'in_review',
+        insurerReference: dto.insurerReference,
+        acknowledgedAt: new Date(),
+      },
+    );
+    if (!changed.affected) {
+      throw new ConflictException('This claim changed while you were working on it. Reload it.');
+    }
+
+    await this.claimEvents.insert({
+      claimId: id,
+      fromStatus: 'routed',
+      toStatus: 'in_review',
+      note: `Insurer acknowledged the claim. Their reference: ${dto.insurerReference}`,
+      actorAdminId: admin.id,
+    });
+
+    await this.activity.record({
+      admin,
+      action: 'claim.acknowledged',
+      entityType: 'claim',
+      entityId: id,
+      summary: `Recorded that the insurer received claim ${claim.reference} (${dto.insurerReference})`,
+    });
+
+    return this.findById(id);
+  }
+
+  async recordDecision(id: string, dto: ClaimDecisionDto, admin: AuthenticatedAdmin) {
+    const claim = await this.requireClaim(id);
+
+    if (claim.status !== 'in_review') {
+      throw new ConflictException('This claim is not waiting for a decision.');
+    }
+
+    const to: ClaimStatus = dto.outcome === 'declined' ? 'rejected' : 'approved';
+
+    const changed = await this.claims.update(
+      { id, status: 'in_review' },
+      { status: to, decisionOutcome: dto.outcome, decisionNote: dto.note, decidedAt: new Date() },
+    );
+    if (!changed.affected) {
+      throw new ConflictException('This claim changed while you were working on it. Reload it.');
+    }
+
+    await this.claimEvents.insert({
+      claimId: id,
+      fromStatus: 'in_review',
+      toStatus: to,
+      note: dto.note,
+      actorAdminId: admin.id,
+    });
+
+    await this.activity.record({
+      admin,
+      action: 'claim.decided',
+      entityType: 'claim',
+      entityId: id,
+      summary: `Recorded the insurer's decision on claim ${claim.reference}: ${dto.outcome}`,
+      metadata: { outcome: dto.outcome },
+    });
+
+    await this.notifyClaimant(claim, to, dto.note);
+
+    return this.findById(id);
+  }
+
+  async addMessage(id: string, dto: ClaimMessageDto, admin: AuthenticatedAdmin) {
+    const claim = await this.requireClaim(id);
+    const email = await this.claimantEmail(claim);
+
+    if (dto.kind === 'staff' && !email) {
+      throw new BadRequestException('There is no email address for this customer, so a message cannot be sent.');
+    }
+
+    await this.messages.insert({
+      claimId: id,
+      kind: dto.kind,
+      body: dto.body,
+      authorAdminId: admin.id,
+      authorName: admin.name,
+    });
+
+    await this.activity.record({
+      admin,
+      action: dto.kind === 'note' ? 'claim.note_added' : 'claim.customer_messaged',
+      entityType: 'claim',
+      entityId: id,
+      summary:
+        dto.kind === 'note'
+          ? `Added an internal note to claim ${claim.reference}`
+          : `Emailed the customer about claim ${claim.reference}`,
+    });
+
+    if (dto.kind === 'staff') {
+      await this.sendClaimantEmail(
+        email!,
+        `About your claim (${claim.reference})`,
+        `Hello ${claim.claimantName ?? 'there'},\n\n${dto.body}\n\n` +
+          'Quote your claim reference if you reply or contact us.\n',
+        claim.reference,
+      );
+    }
+
+    return this.findById(id);
+  }
+
+  async requestEvidence(id: string, dto: ClaimEvidenceRequestDto, admin: AuthenticatedAdmin) {
+    const claim = await this.requireClaim(id);
+
+    if (!OPEN_CLAIM_STATUSES.includes(claim.status)) {
+      throw new ConflictException('This claim is no longer open, so evidence cannot be requested.');
+    }
+
+    const today = new Date().toISOString().slice(0, 10);
+    if (dto.dueDate < today) {
+      throw new BadRequestException('The due date cannot be in the past.');
+    }
+
+    const email = await this.claimantEmail(claim);
+    if (!email) {
+      throw new BadRequestException('There is no email address for this customer, so they cannot be asked.');
+    }
+
+    const items = [...new Set(dto.items.map((item) => item.trim()).filter(Boolean))];
+    const list = items.map((item) => item.toLowerCase()).join(', ').replace(/, ([^,]*)$/, ' and $1');
+    const partner = claim.partnerId ? await this.partners.findOne({ where: { id: claim.partnerId } }) : null;
+    const body =
+      `${partner?.name ?? 'The insurer'} needs your ${list} by ${dto.dueDate} to continue your claim. ` +
+      'Reply to this email with the documents attached.';
+
+    await this.evidence.insert({ claimId: id, items, dueDate: dto.dueDate, requestedByAdminId: admin.id });
+    await this.messages.insert({ claimId: id, kind: 'staff', body, authorAdminId: admin.id, authorName: admin.name });
+
+    await this.activity.record({
+      admin,
+      action: 'claim.evidence_requested',
+      entityType: 'claim',
+      entityId: id,
+      summary: `Requested ${items.join(', ')} for claim ${claim.reference}, due ${dto.dueDate}`,
+    });
+
+    await this.sendClaimantEmail(
+      email,
+      `We need more information for your claim (${claim.reference})`,
+      `Hello ${claim.claimantName ?? 'there'},\n\n${body}\n`,
+      claim.reference,
+    );
+
+    return this.findById(id);
+  }
+
+  async retryHandoff(id: string, dto: HandoffRetryDto, admin: AuthenticatedAdmin) {
+    const claim = await this.requireClaim(id);
+
+    if (claim.status !== 'routed' || !claim.partnerId) {
+      throw new ConflictException('This claim is not waiting for the insurer to acknowledge it.');
+    }
+
+    if (dto.channel === 'api') {
+      throw new BadRequestException('No insurer claims API is connected yet. Send it by claims email.');
+    }
+
+    const partner = await this.partners.findOne({ where: { id: claim.partnerId } });
+    if (!partner) throw new ConflictException('The insurer on this claim no longer exists.');
+
+    const sent = await this.notifyPartner(claim, partner);
+    await this.attempts.insert({
+      claimId: id,
+      channel: 'email',
+      result: sent ? SENT : 'Not sent: no claims email on file',
+      actorAdminId: admin.id,
+    });
+
+    await this.activity.record({
+      admin,
+      action: 'claim.handoff_retried',
+      entityType: 'claim',
+      entityId: id,
+      summary: `Sent claim ${claim.reference} to ${partner.name} again by email`,
+    });
+
+    if (!sent) {
+      throw new BadRequestException(`"${partner.name}" has no claims email on file. Add one on the insurer first.`);
+    }
+
+    return this.findById(id);
+  }
+
+  async escalate(id: string, admin: AuthenticatedAdmin) {
+    const claim = await this.requireClaim(id);
+
+    if (claim.status !== 'routed' || !claim.flaggedAt) {
+      throw new ConflictException('This claim is not waiting for the insurer to acknowledge it.');
+    }
+    if (claim.escalatedAt) {
+      throw new ConflictException('This handoff has already been escalated.');
+    }
+
+    const hours = (Date.now() - claim.flaggedAt.getTime()) / 3_600_000;
+    if (hours <= CLAIM_ACK_AGREED_HOURS) {
+      throw new ConflictException(
+        `The insurer has ${CLAIM_ACK_AGREED_HOURS} hours to acknowledge a claim. Escalate once that has passed.`,
+      );
+    }
+
+    await this.claims.update({ id }, { escalatedAt: new Date() });
+
+    await this.activity.record({
+      admin,
+      action: 'claim.handoff_escalated',
+      entityType: 'claim',
+      entityId: id,
+      summary: `Escalated claim ${claim.reference}: not acknowledged after ${Math.floor(hours)} hours`,
+    });
+
+    return this.findById(id);
+  }
+
+  private async claimantEmail(claim: Claim): Promise<string | null> {
+    if (claim.claimantEmail) return claim.claimantEmail;
+    if (!claim.customerId) return null;
+    const row = await this.claims.findOne({ where: { id: claim.id }, relations: { customer: true } });
+    return row?.customer?.email ?? null;
+  }
+
+  private async sendClaimantEmail(to: string, subject: string, body: string, reference: string) {
+    try {
+      await this.mailer.send({ to, subject, body });
+    } catch (error) {
+      this.logger.warn(`Failed to email the customer about ${reference}: ${describe(error)}`);
+    }
   }
 
   async statusBreakdown(): Promise<Record<string, number>> {
@@ -225,7 +550,13 @@ export class ClaimsService {
       summary: `Routed claim ${claim.reference} to ${partner.name}`,
     });
 
-    await this.notifyPartner(claim, partner, dto.note);
+    const sent = await this.notifyPartner(claim, partner, dto.note);
+    await this.attempts.insert({
+      claimId: id,
+      channel: 'email',
+      result: sent ? SENT : 'Not sent: no claims email on file',
+      actorAdminId: admin.id,
+    });
 
     return this.findById(id);
   }
@@ -295,7 +626,9 @@ export class ClaimsService {
       .createQueryBuilder('claim')
       .leftJoinAndSelect('claim.partner', 'partner')
       .leftJoinAndSelect('claim.assignedAdmin', 'assignedAdmin')
-      .leftJoinAndSelect('claim.customer', 'customer');
+      .leftJoinAndSelect('claim.customer', 'customer')
+      .leftJoinAndSelect('claim.policy', 'policy')
+      .leftJoinAndSelect('policy.product', 'product');
   }
 
   private toView(row: Claim) {
@@ -320,6 +653,16 @@ export class ClaimsService {
       assignedAdminName: row.assignedAdmin?.name ?? null,
       customerId: row.customer?.id ?? null,
       customerEmail: row.customer?.email ?? null,
+      customerName:
+        [row.customer?.firstName, row.customer?.lastName].filter(Boolean).join(' ') || null,
+      productTitle: row.policy?.product?.title ?? null,
+      insurerReference: row.insurerReference,
+      acknowledgedAt: row.acknowledgedAt,
+      decisionOutcome: row.decisionOutcome,
+      decisionNote: row.decisionNote,
+      decidedAt: row.decidedAt,
+      escalatedAt: row.escalatedAt,
+      agreedAcknowledgementHours: CLAIM_ACK_AGREED_HOURS,
     };
   }
 
@@ -354,12 +697,12 @@ export class ClaimsService {
     claim: Claim,
     partner: InsurancePartner,
     note?: string,
-  ): Promise<void> {
+  ): Promise<boolean> {
     if (!partner.contactEmail) {
       this.logger.warn(
         `Routed claim ${claim.reference} to "${partner.name}", which has no contact email on file`,
       );
-      return;
+      return false;
     }
 
     try {
@@ -374,10 +717,12 @@ export class ClaimsService {
           `Description:\n${claim.description}\n` +
           (note ? `\nNote from VPI:\n${note}\n` : ''),
       });
+      return true;
     } catch (error) {
       this.logger.warn(
         `Failed to notify ${partner.name} about ${claim.reference}: ${describe(error)}`,
       );
+      return false;
     }
   }
 

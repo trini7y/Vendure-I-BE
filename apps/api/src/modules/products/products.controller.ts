@@ -37,13 +37,13 @@ export class ProductsController {
   }
 
   @Post()
-  @Roles('super_admin', 'admin')
+  @Roles('super_admin', 'approver', 'operations')
   create(@Body() dto: CreateProductDto, @CurrentUser() admin: AuthenticatedAdmin) {
     return this.products.create(dto, admin);
   }
 
   @Patch(':id')
-  @Roles('super_admin', 'admin')
+  @Roles('super_admin', 'approver', 'operations')
   update(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UpdateProductDto,
@@ -53,31 +53,31 @@ export class ProductsController {
   }
 
   @Post(':id/publish')
-  @Roles('super_admin', 'admin')
+  @Roles('super_admin', 'approver')
   publish(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() admin: AuthenticatedAdmin) {
     return this.products.publish(id, admin);
   }
 
   @Post(':id/unpublish')
-  @Roles('super_admin', 'admin')
+  @Roles('super_admin', 'approver')
   unpublish(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() admin: AuthenticatedAdmin) {
     return this.products.unpublish(id, admin);
   }
 
   @Post(':id/restore')
-  @Roles('super_admin', 'admin')
+  @Roles('super_admin', 'approver', 'operations')
   restore(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() admin: AuthenticatedAdmin) {
     return this.products.restore(id, admin);
   }
 
   @Delete(':id')
-  @Roles('super_admin', 'admin')
+  @Roles('super_admin', 'approver', 'operations')
   archive(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() admin: AuthenticatedAdmin) {
     return this.products.archive(id, admin);
   }
 
   @Post(':id/image')
-  @Roles('super_admin', 'admin')
+  @Roles('super_admin', 'approver', 'operations')
   @UseInterceptors(FileInterceptor('image', productImageMulterOptions))
   uploadImage(
     @Param('id', ParseUUIDPipe) id: string,
@@ -102,7 +102,7 @@ export class ProductsController {
   }
 
   @Delete(':id/image')
-  @Roles('super_admin', 'admin')
+  @Roles('super_admin', 'approver', 'operations')
   removeImage(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() admin: AuthenticatedAdmin) {
     return this.products.removeImage(id, admin);
   }

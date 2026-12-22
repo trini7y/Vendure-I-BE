@@ -12,6 +12,7 @@ import {
 } from 'typeorm';
 import { POLICY_STATUSES, type PolicyStatus } from '@vpi/shared';
 import { oneOf, TIMESTAMPTZ } from './_shared';
+import { AdminUser } from './admin-user.entity';
 import { Customer } from './customer.entity';
 import { InsurancePartner } from './insurance-partner.entity';
 import { Product } from './product.entity';
@@ -81,4 +82,48 @@ export class Policy {
 
   @UpdateDateColumn({ name: 'updated_at', type: TIMESTAMPTZ })
   updatedAt!: Date;
+}
+
+export const POLICY_DOCUMENT_KINDS = ['schedule', 'certificate', 'endorsement', 'other'] as const;
+export type PolicyDocumentKind = (typeof POLICY_DOCUMENT_KINDS)[number];
+
+/** A file the insurer issued for a policy. Stored privately: only its holder and staff can download it. */
+@Entity({ name: 'policy_documents' })
+@Check('policy_documents_kind_check', oneOf('kind', POLICY_DOCUMENT_KINDS))
+@Index('policy_documents_policy_idx', ['policyId', 'createdAt'])
+export class PolicyDocument {
+  @PrimaryGeneratedColumn('uuid')
+  id!: string;
+
+  @Column({ name: 'policy_id', type: 'uuid' })
+  policyId!: string;
+
+  @ManyToOne(() => Policy, { onDelete: 'CASCADE' })
+  @JoinColumn({ name: 'policy_id' })
+  policy!: Policy;
+
+  @Column({ type: 'text' })
+  kind!: PolicyDocumentKind;
+
+  @Column({ type: 'text' })
+  name!: string;
+
+  @Column({ name: 'storage_key', type: 'text' })
+  storageKey!: string;
+
+  @Column({ name: 'content_type', type: 'text' })
+  contentType!: string;
+
+  @Column({ name: 'size_bytes', type: 'integer' })
+  sizeBytes!: number;
+
+  @Column({ name: 'uploaded_by_id', type: 'uuid', nullable: true })
+  uploadedById!: string | null;
+
+  @ManyToOne(() => AdminUser, { onDelete: 'SET NULL', nullable: true })
+  @JoinColumn({ name: 'uploaded_by_id' })
+  uploadedBy!: AdminUser | null;
+
+  @CreateDateColumn({ name: 'created_at', type: TIMESTAMPTZ })
+  createdAt!: Date;
 }
