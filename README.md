@@ -82,6 +82,25 @@ docker compose --profile app up -d --build
 | PostgreSQL | 5433 | Direct connection. Migrations and seeds only. |
 | Redis | 6379 | BullMQ queues. |
 | Object store | 8333 | SeaweedFS, S3-compatible. Bucket `vpi-local`. |
+| Mailpit | 1025, 8025 | Catches email over SMTP. Read it at http://localhost:8025. |
+
+### Email
+
+`MAILER_DRIVER=console` (the default) writes each email to the API log.
+`MAILER_DRIVER=smtp` sends it through `SMTP_HOST`:
+
+| Setting | |
+|---|---|
+| `SMTP_HOST` | the mail server; required with `smtp` |
+| `SMTP_PORT` | default 587 |
+| `SMTP_SECURE` | `true` for TLS from the start (port 465). Unset: on for 465, otherwise STARTTLS when offered, which production requires |
+| `SMTP_USER`, `SMTP_PASSWORD` | the provider's sign-in, set together or not at all |
+| `MAIL_FROM` | the sender, e.g. `VPI <no-reply@your-domain>` |
+
+Locally, set `MAILER_DRIVER=smtp` with `SMTP_HOST=localhost` and `SMTP_PORT=1025`
+to see every email in Mailpit. A send that fails is logged and never holds up the
+request: the mail server gets 10 seconds to answer. At start-up the API checks it
+can reach the server, and warns if not.
 
 ## Commands
 
@@ -484,7 +503,8 @@ load balancer at readiness, which proves the pooled database path works.
 - Change the seeded administrator password, or seed with a supplied one.
 - Set `PAYMENT_PROVIDER` to a real provider and register its class — see
   **Payments** above. The mock refuses to load in production.
-- Replace the console email and SMS implementations.
+- Set `MAILER_DRIVER=smtp` with your provider's SMTP settings (see **Email**), and
+  replace the console SMS implementation.
 - Confirm backup retention and restore-test the database.
 - `npm audit --omit=dev` should report nothing.
 
