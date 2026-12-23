@@ -61,7 +61,8 @@ export const migrationDataSourceOptions: DataSourceOptions = {
   type: 'postgres',
   url: process.env.DIRECT_DATABASE_URL,
   entities: entityList,
-  migrations: [resolve(__dirname, 'migrations/*.{ts,js}')],
+  // Compiled, only the .js files: a .d.ts (or a stray .ts) beside them would be loaded too and fail.
+  migrations: [resolve(__dirname, __filename.endsWith('.ts') ? 'migrations/*.ts' : 'migrations/*.js')],
   migrationsTableName: 'migrations',
   synchronize: false,
   uuidExtension: 'pgcrypto',

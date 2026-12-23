@@ -60,6 +60,13 @@ Every demo account uses the password in `DEMO_PASSWORD` (default
 `demo-password-2026`); the script prints the sign-in emails. Staff set up two-step
 verification on first sign-in.
 
+The dev server's deploy (`.github/workflows/deploy.yml`, on every push to `dev`)
+runs the migrations, starts the new API, then runs this seeder from the built image
+with `ALLOW_DEMO_SEED=true`. It needs the repository secret `DEMO_PASSWORD`: a
+shared server never uses the default above, because staff set up their authenticator
+on first sign-in and whoever signs in first would own the account. The seeder adds
+what is missing on each run and leaves orders alone once they exist.
+
 To run the API in a container rather than on the host:
 
 ```bash
