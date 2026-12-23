@@ -58,7 +58,17 @@ export const envSchema = z.object({
   PAYMENT_PROVIDER: z.string().default('mock'),
   PAYMENT_WEBHOOK_SECRET: z.string().min(8),
 
-  MAILER_DRIVER: z.string().default('console'),
+  // console writes emails to the log; smtp sends them through SMTP_HOST.
+  MAILER_DRIVER: z.enum(['console', 'smtp']).default('console'),
+  SMTP_HOST: z.string().trim().optional().transform((value) => value || undefined),
+  SMTP_PORT: z.coerce.number().int().min(1).max(65_535).default(587),
+  // TLS from the first byte (port 465). Unset: on for 465, otherwise STARTTLS when the server offers it.
+  SMTP_SECURE: z
+    .enum(['true', 'false'])
+    .optional()
+    .transform((value) => (value === undefined ? undefined : value === 'true')),
+  SMTP_USER: z.string().optional().transform((value) => value || undefined),
+  SMTP_PASSWORD: z.string().optional().transform((value) => value || undefined),
   SMS_DRIVER: z.string().default('console'),
   MAIL_FROM: z.string().default('VPI <no-reply@vpi.local>'),
   BRAND_NAME: z.string().trim().min(2).max(80).default('Verdure Partnering Insurtech'),
@@ -75,6 +85,19 @@ export type Env = z.infer<typeof envSchema>;
 const PLACEHOLDER_SECRET = /change_me|changeme|^dev_|local/i;
 
 const productionSafeSchema = envSchema.superRefine((env, ctx) => {
+  if (env.MAILER_DRIVER === 'smtp') {
+    if (!env.SMTP_HOST) {
+      ctx.addIssue({ code: 'custom', path: ['SMTP_HOST'], message: 'is required when MAILER_DRIVER is smtp' });
+    }
+    if (Boolean(env.SMTP_USER) !== Boolean(env.SMTP_PASSWORD)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: [env.SMTP_USER ? 'SMTP_PASSWORD' : 'SMTP_USER'],
+        message: 'set SMTP_USER and SMTP_PASSWORD together, or neither',
+      });
+    }
+  }
+
   if (env.NODE_ENV !== 'production') return;
 
   for (const key of [
