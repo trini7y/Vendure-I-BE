@@ -34,15 +34,26 @@ config({ path: resolve(__dirname, '../../../../.env') });
  *   npm run db:seed:demo
  *   npm run db:seed:demo -- --reset    empties every table first, for a clean run of the browser tests
  *
+ * The dev server's deploy runs the compiled copy (node apps/api/dist/db/seed-demo.js) with ALLOW_DEMO_SEED=true.
+ *
  * Every account uses DEMO_PASSWORD (default below). Staff set up two-step verification on first sign-in.
  */
 const PASSWORD = process.env.DEMO_PASSWORD ?? 'demo-password-2026';
+// A password set for a server stays out of the output, which ends up in deploy logs.
+const SHOWN_PASSWORD = process.env.DEMO_PASSWORD ? 'the DEMO_PASSWORD value' : PASSWORD;
 const DAY = 86_400_000;
 const daysFromNow = (n: number) => new Date(Date.now() + n * DAY);
 
 async function main(): Promise<void> {
-  if (process.env.NODE_ENV === 'production') {
-    throw new Error('Refusing to seed demo data in production');
+  // A shared server (the dev deploy) opts in by name, and production refuses without it. Its demo password must not
+  // be the default in this file: staff set up their authenticator on first sign-in, so whoever signs in first owns
+  // the account.
+  const sharedServer = process.env.ALLOW_DEMO_SEED === 'true';
+  if (process.env.NODE_ENV === 'production' && !sharedServer) {
+    throw new Error('Refusing to seed demo data in production. A test server opts in with ALLOW_DEMO_SEED=true.');
+  }
+  if (sharedServer && !process.env.DEMO_PASSWORD) {
+    throw new Error('Set DEMO_PASSWORD to seed demo data on a shared server.');
   }
 
   if (PASSWORD.length < 12) throw new Error('DEMO_PASSWORD must be at least 12 characters');
@@ -58,13 +69,13 @@ async function main(): Promise<void> {
     console.log(`
 Demo data ${ordersAdded ? 'seeded' : 'checked: anything missing from the catalogue was added, orders were already there'}.
 
-Staff console (password: ${PASSWORD})
+Staff console (password: ${SHOWN_PASSWORD})
   super admin   vpi-demo-kemi@yopmail.com
   approver      vpi-demo-tolu@yopmail.com
   operations    vpi-demo-sade@yopmail.com
   insurer       vpi-demo-leadway-desk@yopmail.com (Leadway)
 
-Customers (password: ${PASSWORD})
+Customers (password: ${SHOWN_PASSWORD})
   vpi-demo-ada@yopmail.com     issued Term Life policy, active weather cover
   vpi-demo-musa@yopmail.com    paid order waiting for the insurer
   vpi-demo-ngozi@yopmail.com   declined line with a refund waiting for approval

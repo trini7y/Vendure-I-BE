@@ -41,8 +41,6 @@ COPY --from=build /app/apps/api/dist ./apps/api/dist
 COPY --from=build /app/apps/api/package.json ./apps/api/
 
 
-COPY --from=build /app/apps/api/src/db/migrations ./apps/api/dist/db/migrations
-
 RUN addgroup -g 1001 -S nodejs && \
     adduser -S nodejs -u 1001 && \
     chown -R nodejs:nodejs /app

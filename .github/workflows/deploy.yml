@@ -55,14 +55,25 @@ jobs:
         env:
           DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
           DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+          # Password for the demo accounts the seeder makes. Set it as a repository secret: the default in the
+          # code is public, and staff set up their authenticator on first sign-in, so the first to sign in owns them.
+          DEMO_PASSWORD: ${{ secrets.DEMO_PASSWORD }}
         with:
           host: ${{ secrets.SERVER_HOST }}
           username: ${{ secrets.SERVER_USER }}
           password: ${{ secrets.SERVER_PASSWORD }}
           port: ${{ secrets.SERVER_PORT }}
-          envs: DOCKERHUB_USERNAME,DOCKERHUB_TOKEN
+          envs: DOCKERHUB_USERNAME,DOCKERHUB_TOKEN,DEMO_PASSWORD
           script: |
+            set -e
             echo "$DOCKERHUB_TOKEN" | docker login -u "$DOCKERHUB_USERNAME" --password-stdin
             docker compose -f /root/docker-compose.yml pull vpi-backend
+            # Bring the database up to date before the new API starts. A failure stops the deploy here.
+            docker compose -f /root/docker-compose.yml run --rm vpi-backend \
+              node node_modules/typeorm/cli.js migration:run -d apps/api/dist/db/data-source.js
             docker compose -f /root/docker-compose.yml up -d --force-recreate vpi-backend
             docker image prune -f
+            # Dev server only: demo staff, customers, products and orders. Safe to repeat: it adds what is
+            # missing and leaves orders alone once they exist. Never copy this step into a production deploy.
+            docker compose -f /root/docker-compose.yml run --rm -e ALLOW_DEMO_SEED=true -e DEMO_PASSWORD vpi-backend \
+              node apps/api/dist/db/seed-demo.js
