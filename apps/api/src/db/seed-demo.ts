@@ -81,6 +81,9 @@ Customers (password: ${SHOWN_PASSWORD})
   vpi-demo-ngozi@yopmail.com   declined line with a refund waiting for approval
   vpi-demo-tunde@yopmail.com   order waiting for payment, quote priced by the insurer
 
+Browser tests use their own accounts (same password): vpi-e2e-super-admin, -approver, -operations, -insurer,
+-buyer and -other, all @yopmail.com.
+
 Read any of their emails at https://yopmail.com (inboxes there are public: demo data only).
 
 Products the website sells online: Motor, Term Life, Property, Group Life, Personal Accident, HMII crop
@@ -158,6 +161,13 @@ async function seed(manager: EntityManager, passwordHash: string): Promise<boole
   const approver = await staff('vpi-demo-tolu@yopmail.com', 'Tolu Bakare', 'approver');
   const operations = await staff('vpi-demo-sade@yopmail.com', 'Sade Nwosu', 'operations');
   await staff('vpi-demo-leadway-desk@yopmail.com', 'Leadway Desk', 'insurer', leadway.id);
+
+  // The browser tests' own accounts, one per role, so a test run never sets up two-step verification on a
+  // demo account someone else uses. The tests keep their authenticator secrets on the machine that runs them.
+  await staff('vpi-e2e-super-admin@yopmail.com', 'E2E Super Admin', 'super_admin');
+  await staff('vpi-e2e-approver@yopmail.com', 'E2E Approver', 'approver');
+  await staff('vpi-e2e-operations@yopmail.com', 'E2E Operations', 'operations');
+  await staff('vpi-e2e-insurer@yopmail.com', 'E2E Leadway Desk', 'insurer', leadway.id);
 
   const products = manager.getRepository(Product);
   const live = { status: 'published' as const, publishedAt: daysFromNow(-60), createdByAdminId: superAdmin.id };
@@ -318,6 +328,8 @@ async function seed(manager: EntityManager, passwordHash: string): Promise<boole
     companyName: 'Greenfields Agro Ltd',
   });
   const tunde = await customer('vpi-demo-tunde@yopmail.com', 'Tunde', 'Ade', '+2348031110004');
+  await customer('vpi-e2e-buyer@yopmail.com', 'Ebere', 'Test', '+2348031119001');
+  await customer('vpi-e2e-other@yopmail.com', 'Obinna', 'Test', '+2348031119002');
 
   if (await manager.getRepository(Order).exists({ where: { reference: 'ORD-DEMO-0001' } })) return false;
 
